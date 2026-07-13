@@ -51,6 +51,7 @@ docs/agent/
 │   │   ├── INSTRUCTIONS.md        ← 23 instructions: accounts, args, logic
 │   │   ├── CONSTANTS.md           ← seeds, enums, config, errors, StatKey
 │   │   ├── INVARIANTS.md          ← security, accounting, threat models, test IDs
+│   │   ├── MIGRATION.md           ← account versions, lengths, IDL and deployment strategy
 │   │   ├── BUILD.md               ← build, test, debug
 │   │   └── DEPLOY.md              ← deploy to devnet/mainnet via Docker
 │   ├── relayer/                   ← durable CLOB and off-chain crank
