@@ -56,7 +56,7 @@ tags: [architecture, data-flow, components]
            │ CPI validate_stat               │ WebSocket
            ▼                                 ▼
 ┌──────────────────────┐       ┌──────────────────────┐
-│ Solana Devnet        │       │ Frontend (Next.js)    │
+│ Solana Devnet        │       │ Frontend (Vite/React) │
 │                      │       │                       │
 │ kicktick program     │       │ Header (wallet)       │
 │   init_config        │       │ CLOB market board     │

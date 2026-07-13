@@ -13,7 +13,6 @@ tags: [index, navigation, entry-point]
 > **Hackathon:** World Cup Hackathon — Superteam × Solana, powered by TxODDS
 > **Track:** Prediction Markets & Settlement ($18k USDT)
 > **Deadline:** July 19, 2026
-> **Phase 0:** ✅ Completed July 3, 2026
 
 ---
 
@@ -32,7 +31,7 @@ outcome model for fast in-play events.
 |---|-----------|-----|----------|---------|
 | 1 | **Anchor Program** | `kicktick/programs/kicktick/` | Rust (Anchor 1.0.0) | On-chain PDAs, positions, outcomes, CPI resolution |
 | 2 | **Relayer** | `relayer/` | Node/TS | Off-chain crank: SSE ingestion, market triggers, proof gathering, tx builder |
-| 3 | **Frontend** | `frontend/` | Next.js + React + Tailwind | UI with wallet, market cards, live odds |
+| 3 | **Frontend** | `frontend/` | Vite + React + Tailwind | Wallet-facing live CLOB terminal |
 
 ---
 
@@ -61,7 +60,7 @@ docs/agent/
 │   │   ├── TRIGGERS.md            ← event and timeout market rules
 │   │   ├── SETTLEMENT.md          ← fill recovery and proof resolution
 │   │   └── BUILD.md               ← Docker build, run, and diagnostics
-│   └── frontend/                  ← Next.js UI (stub)
+│   └── frontend/                  ← Vite/React live CLOB UI
 │       └── README.md              ← live trading components and runtime state
 ├── integration/                   ← cross-service docs
 │   ├── DATA-FLOW.md               ← end-to-end: TxLINE → relayer → chain → UI

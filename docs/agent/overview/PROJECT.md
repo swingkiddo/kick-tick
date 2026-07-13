@@ -17,7 +17,6 @@ tags: [project, hackathon, goals]
 - **Event:** World Cup Hackathon — Superteam × Solana, powered by TxODDS
 - **Track:** Prediction Markets & Settlement ($18k USDT)
 - **Deadline:** July 19, 2026
-- **Phase 0:** Completed July 3, 2026
 
 ## Project DNA
 
@@ -31,9 +30,9 @@ CPI to the TxOracle program using Merkle proofs from the TxLINE data feed.
 
 | # | Subsystem | Dir | Language | Purpose |
 |---|-----------|-----|----------|---------|
-| 1 | **Anchor Program** | `kicktick/programs/kicktick/` | Rust (Anchor 1.0.0) | On-chain PDAs, CPI settlement, bet accounting |
+| 1 | **Anchor Program** | `kicktick/programs/kicktick/` | Rust (Anchor 1.0.0) | On-chain PDAs, CPI resolution, market accounting |
 | 2 | **Relayer** | `relayer/` | Node/TS | Off-chain crank: SSE ingestion, market triggers, proof gathering, tx builder |
-| 3 | **Frontend** | `frontend/` | Next.js + React + Tailwind | UI with wallet, market cards, live odds |
+| 3 | **Frontend** | `frontend/` | Vite + React + Tailwind | Wallet-facing live CLOB terminal |
 
 ## Key Characteristics
 
@@ -46,10 +45,30 @@ CPI to the TxOracle program using Merkle proofs from the TxLINE data feed.
 
 ## Current Status
 
-- **Phase 0** (completed): TxLINE auth, CPI spike test, token verification
-- **Phase 1** (in progress): Modular Anchor program with Match/Market/Position/SponsorVault PDAs
-- **Phase 2** (pending): Relayer SSE parser, fixture watcher, market triggers, proof gatherer, crank, WebSocket
-- **Phase 3** (pending): Frontend on-chain integration
+KickTick currently runs as an integrated devnet/MVP stack:
+
+- the Anchor program manages SPL USDC custody, positions, signed-order
+  reserves, CLOB fills, market resolution, claims, and terminal cleanup;
+- the relayer consumes TxLINE data, persists markets, orders, fills, and
+  lifecycle actions in SQLite, submits Solana transactions, and exposes the
+  wallet-authenticated WebSocket API;
+- the Vite/React frontend provides live market discovery, orderbook trading,
+  portfolio state, deposits, withdrawals, and claims.
+
+## Product Flow
+
+1. TxLINE fixture and score updates enter the relayer through SSE.
+2. A trigger opens an In-play Micro Prediction Market for a short event window.
+3. Wallets sign orders; the relayer verifies, persists, and matches them.
+4. Matched fills settle against on-chain collateral and positions.
+5. The relayer locks the market when its outcome becomes known, or the market
+   locks after its deadline.
+6. Oracle-backed outcomes resolve through TxOracle CPI; permitted trusted
+   market types resolve through the configured relayer.
+7. Holders claim resolved shares into their UserVault and may withdraw USDC.
+
+The current deployment target is Solana devnet. It is an MVP implementation,
+not a claim of production readiness or a completed security audit.
 
 ## Network
 
