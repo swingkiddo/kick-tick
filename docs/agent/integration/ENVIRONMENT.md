@@ -46,6 +46,7 @@ relayer network configuration.
 | `TXLINE_API_TOKEN` | — | relayer |
 | `TXLINE_API_HOST` | `https://txline-dev.txodds.com` | relayer |
 | `SOLANA_RPC_URL` | `https://api.devnet.solana.com` | relayer |
+| `SOLANA_NETWORK` | `devnet` | relayer signed-order replay domain |
 | `SOLANA_RPC_MIN_INTERVAL_MS` | `750` | relayer HTTP RPC throttle |
 | `SOLANA_KEYPAIR_PATH` | `~/.config/solana/id.json` | relayer |
 | `KICKTICK_PROGRAM_ID` | `LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND` | relayer |
@@ -57,6 +58,7 @@ relayer network configuration.
 | `TEST_AUTH_REQUIRED` | `false` | require relayer-wallet signature for test controls |
 | `CLOB_ONLY_MODE` | unused | compatibility variable; current runtime ignores it |
 | `VITE_SOLANA_RPC_URL` | `https://api.devnet.solana.com` | frontend |
+| `VITE_SOLANA_NETWORK` | `devnet` | frontend signed-order replay domain |
 | `VITE_KICKTICK_PROGRAM_ID` | `LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND` | frontend |
 | `VITE_RELAYER_WS_URL` | `ws://localhost:8080` | frontend CLOB WebSocket |
 

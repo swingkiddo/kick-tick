@@ -13,6 +13,7 @@ if (!(globalThis as typeof globalThis & { Buffer?: typeof Buffer }).Buffer) {
 }
 
 export interface KicktickNetworkConfig {
+  network: string;
   rpcUrl: string;
   programId: string;
 }
@@ -45,6 +46,7 @@ function createAssociatedTokenAccountInstruction(payer: PublicKey, owner: Public
 }
 
 export const KICKTICK_CONFIG: KicktickNetworkConfig = {
+  network: import.meta.env.VITE_SOLANA_NETWORK || 'devnet',
   rpcUrl: import.meta.env.VITE_SOLANA_RPC_URL || 'https://api.devnet.solana.com',
   programId: import.meta.env.VITE_KICKTICK_PROGRAM_ID || 'LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND',
 };
@@ -145,13 +147,13 @@ export class KicktickClient {
     return (await program.provider.sendAndConfirm(transaction)) as string;
   }
 
-  async createOrder(input: { market: string; side: 'BUY' | 'SELL'; outcomeIndex: number; priceBps: number; quantity: bigint | string; nonce: bigint; expiresAt: number }): Promise<{ signature: string; orderPda: PublicKey }> {
+  async createOrder(input: { market: string; side: 'BUY' | 'SELL'; outcomeIndex: number; priceBps: number; quantity: bigint | string; nonce: bigint }): Promise<{ signature: string; orderPda: PublicKey }> {
     const market = new PublicKey(input.market);
     const orderPda = deriveOrderPda(this.programId, this.wallet.publicKey, input.nonce);
     const program: any = await this.program();
     const signature = await program.methods.createOrder(
       input.side === 'BUY' ? { buy: {} } : { sell: {} }, input.outcomeIndex, input.priceBps,
-      new BN(BigInt(input.quantity).toString()), new BN(input.nonce.toString()), new BN(input.expiresAt),
+      new BN(BigInt(input.quantity).toString()), new BN(input.nonce.toString()),
     ).accounts({ owner: this.wallet.publicKey, userAccount: deriveUserPda(this.programId, this.wallet.publicKey), market, order: orderPda, position: derivePositionPda(this.programId, market, this.wallet.publicKey), systemProgram: SystemProgram.programId }).rpc();
     return { signature, orderPda };
   }

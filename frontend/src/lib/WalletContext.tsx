@@ -8,12 +8,12 @@ import {
   PhantomWalletAdapter,
   SolflareWalletAdapter,
 } from '@solana/wallet-adapter-wallets';
-import { clusterApiUrl } from '@solana/web3.js';
+import { KICKTICK_CONFIG } from './kicktickClient';
 
 import '@solana/wallet-adapter-react-ui/styles.css';
 
 export function WalletContextProvider({ children }: { children: React.ReactNode }) {
-  const endpoint = useMemo(() => clusterApiUrl('devnet'), []);
+  const endpoint = useMemo(() => KICKTICK_CONFIG.rpcUrl, []);
 
   const wallets = useMemo(
     () => [

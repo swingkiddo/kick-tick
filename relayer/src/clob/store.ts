@@ -187,11 +187,11 @@ export class ClobStore {
   insertOrder(order: StoredOrder): void {
     this.db.transaction(() => {
       this.db.prepare("INSERT INTO nonces(owner,nonce,kind,created_at) VALUES (?,?,?,?)").run(order.owner, order.nonce, "ORDER", Date.now());
-      this.db.prepare(`INSERT INTO orders (id,market,owner,signature,version,network,program_id,side,outcome_index,price_bps,nonce,expires_at,original_quantity,remaining_quantity,pending_quantity,order_pda,create_tx_signature,status,priority_at,created_at,updated_at,payload_json)
-        VALUES (@id,@market,@owner,@signature,@version,@network,@program_id,@side,@outcome_index,@price_bps,@nonce,@expires_at,@original_quantity,@remaining_quantity,@pending_quantity,@order_pda,@create_tx_signature,@status,@priority_at,@created_at,@updated_at,@payload_json)`).run({
+      this.db.prepare(`INSERT INTO orders (id,market,owner,signature,version,network,program_id,side,outcome_index,price_bps,nonce,original_quantity,remaining_quantity,pending_quantity,order_pda,create_tx_signature,status,priority_at,created_at,updated_at,payload_json)
+        VALUES (@id,@market,@owner,@signature,@version,@network,@program_id,@side,@outcome_index,@price_bps,@nonce,@original_quantity,@remaining_quantity,@pending_quantity,@order_pda,@create_tx_signature,@status,@priority_at,@created_at,@updated_at,@payload_json)`).run({
         ...order, original_quantity: String(order.original_quantity), remaining_quantity: String(order.remaining_quantity), pending_quantity: String(order.pending_quantity), payload_json: JSON.stringify({
           version: order.version, network: order.network, program_id: order.program_id, market: order.market, owner: order.owner, side: order.side,
-          outcome_index: order.outcome_index, price_bps: order.price_bps, quantity: order.quantity, nonce: order.nonce, expires_at: order.expires_at, order_pda: order.order_pda, create_tx_signature: order.create_tx_signature,
+          outcome_index: order.outcome_index, price_bps: order.price_bps, quantity: order.quantity, nonce: order.nonce, order_pda: order.order_pda, create_tx_signature: order.create_tx_signature,
         }),
       });
     })();
@@ -224,13 +224,9 @@ export class ClobStore {
     return result.changes === 1;
   }
 
-  listExpiredOrders(nowSeconds: number): StoredOrder[] {
-    return (this.db.prepare("SELECT * FROM orders WHERE status IN ('OPEN','PARTIAL') AND expires_at <= ? ORDER BY expires_at, id").all(nowSeconds) as Row[]).map(asOrder);
-  }
-
   createCleanupIntent(order: StoredOrder, actionType: CleanupActionType): CleanupIntent {
     const id = `${actionType}:${order.order_pda}`;
-    const pendingStatus: OrderStatus = actionType === "EXPIRE" ? "EXPIRE_PENDING" : "CANCEL_PENDING";
+    const pendingStatus: OrderStatus = "CANCEL_PENDING";
     const now = Date.now();
     this.db.transaction(() => {
       this.db.prepare(`INSERT INTO order_cleanup(id,order_id,order_pda,market,owner,action_type,status,attempts,created_at,updated_at)
@@ -263,7 +259,7 @@ export class ClobStore {
     this.db.transaction(() => {
       const intent = this.getCleanupIntent(id);
       if (!intent || intent.status === "CONFIRMED") return;
-      const orderStatus: OrderStatus = intent.action_type === "EXPIRE" ? "EXPIRED" : "CANCELLED";
+      const orderStatus: OrderStatus = "CANCELLED";
       this.db.prepare("UPDATE order_cleanup SET status='CONFIRMED',tx_signature=COALESCE(?,tx_signature),error=NULL,updated_at=? WHERE id=?").run(signature ?? null, Date.now(), id);
       this.db.prepare("UPDATE orders SET status=?,pending_quantity='0',updated_at=? WHERE id=?").run(orderStatus, Date.now(), intent.order_id);
     })();

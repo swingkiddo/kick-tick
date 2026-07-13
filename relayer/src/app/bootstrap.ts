@@ -43,7 +43,7 @@ export function bootstrapInfrastructure(config: Config): RelayerInfrastructure {
     getState: (market) => anchorClient.getMarketState(market.market),
   }, orderCleanup);
   const clobWsApi = new ClobWsApi(wsServer, clobStore, matchingEngine, {
-    network: config.solanaRpcUrl.includes("devnet") ? "devnet" : "mainnet-beta",
+    network: config.network,
     programId: config.kicktickProgramId.toBase58(),
     connection: rpcConnection,
     onFills: async market => {

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useTestWallets } from './TestWalletContext';
 import { KICKTICK_CONFIG, KicktickClient } from './kicktickClient';
-import { ORDER_PROTOCOL_VERSION, bytesToBase64, canonicalOrderMessage, orderId, signCancellation, signOrder, type UnsignedCancellation, type UnsignedOrder } from './orders';
+import { CLOB_PROTOCOL_VERSION, bytesToBase64, canonicalOrderMessage, orderId, signCancellation, signOrder, type UnsignedCancellation, type UnsignedOrder } from './orders';
 import type { ClobFill, ClobMarket, ClobOrder, OrderBook, PositionView } from './clobTypes';
 
 type IncomingMessage = { type: string; data?: any; requestId?: string };
@@ -13,7 +13,6 @@ type OrderInput = {
   outcomeIndex: number;
   priceBps: number;
   quantity: string;
-  expiresAt: number;
 };
 
 export interface ClobSigner {
@@ -241,8 +240,8 @@ export function ClobProvider({ children }: { children: React.ReactNode }) {
     const chain = new KicktickClient(chainWallet as any);
     const created = await chain.createOrder({ ...input, nonce: nonceValue });
     const signed = await signOrder({
-      version: ORDER_PROTOCOL_VERSION,
-      network: 'devnet',
+      version: CLOB_PROTOCOL_VERSION,
+      network: KICKTICK_CONFIG.network,
       program_id: KICKTICK_CONFIG.programId,
       market: input.market,
       owner: signer.owner,
@@ -251,7 +250,6 @@ export function ClobProvider({ children }: { children: React.ReactNode }) {
       price_bps: input.priceBps,
       quantity: input.quantity,
       nonce: nonceValue.toString(), order_pda: created.orderPda.toBase58(), create_tx_signature: created.signature,
-      expires_at: input.expiresAt,
     }, signer.signMessage);
     const signature = Uint8Array.from(atob(signed.signature), (character) => character.charCodeAt(0));
     const deterministicId = await orderId(canonicalOrderMessage(signed.payload), signature);
@@ -267,7 +265,7 @@ export function ClobProvider({ children }: { children: React.ReactNode }) {
     const current = orders.find((order) => order.id === orderId);
     if (!current?.orderPda) throw new Error('Order is missing its on-chain PDA.');
     const cancelSignature = await new KicktickClient(chainWallet as any).cancelOrder(current.orderPda);
-    const cancellation: UnsignedCancellation = { version: ORDER_PROTOCOL_VERSION, network: 'devnet', program_id: KICKTICK_CONFIG.programId, owner: signer.owner, order_id: orderId, nonce: nonce(), expires_at: Math.floor(Date.now() / 1000) + 60, order_pda: current.orderPda, cancel_tx_signature: cancelSignature };
+    const cancellation: UnsignedCancellation = { version: CLOB_PROTOCOL_VERSION, network: KICKTICK_CONFIG.network, program_id: KICKTICK_CONFIG.programId, owner: signer.owner, order_id: orderId, nonce: nonce(), expires_at: Math.floor(Date.now() / 1000) + 60, order_pda: current.orderPda, cancel_tx_signature: cancelSignature };
     await request('cancel_order', await signCancellation(cancellation, signer.signMessage));
     setOrders((previous) => previous.map((order) => order.id === orderId ? { ...order, status: 'CANCELLED' } : order));
   }, [chainWallet, orders, request, signer]);

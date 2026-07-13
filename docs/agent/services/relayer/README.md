@@ -21,7 +21,7 @@ required; the relayer is not an in-memory-only crank.
 Use `CLOB_DB_PATH` to select the database location. `./scripts/run.sh relayer` persists the default database under `relayer/data/`. See [the WebSocket API](./API.md), [settlement and recovery](./SETTLEMENT.md), and [the architecture](./ARCHITECTURE.md) for the wire protocol, backup/recovery procedure, and trusted-relayer model.
 
 The current CLOB intake and settlement path is binary-only. It decodes the
-reserve-aware 118-byte Order PDA layout, reports ceil-based BUY reserves, and
+reserve-aware 110-byte Order PDA layout, reports ceil-based BUY reserves, and
 submits complementary complete-set orders in YES/NO outcome order.
 
 The current runtime always starts the full recovery, TxLINE authentication,

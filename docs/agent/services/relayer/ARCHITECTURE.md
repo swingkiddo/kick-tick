@@ -35,7 +35,7 @@ index.ts                         fatal-error boundary only
     ├── clob/matching-engine.ts  price-time matching
     ├── clob/settlement.ts       per-market serialized fill submission
     ├── clob/recovery.ts         order/fill restart reconciliation
-    ├── clob/cleanup.ts          durable expiry and post-lock cancellation
+    ├── clob/cleanup.ts          durable market-terminal order cancellation
     ├── clob/lifecycle.ts        intake freeze and locking
     ├── clob/ws-api.ts           wallet-authenticated CLOB protocol
     ├── clients/txline-client.ts TxLINE REST/SSE integration

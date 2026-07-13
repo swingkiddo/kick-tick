@@ -100,7 +100,6 @@ export async function runRelayer(): Promise<void> {
       console.warn(`  CLOB recovery deferred: ${error instanceof Error ? error.message : error}`);
     }
     try {
-      orderCleanup.enqueueExpired();
       await orderCleanup.processPending();
       for (const market of clobStore.listMarkets(["LOCKING"])) {
         const chainState = await anchorClient.getMarketState(market.market);

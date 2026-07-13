@@ -9,7 +9,6 @@ import { AnchorClientError } from "./errors";
 
 export class FillGateway {
   constructor(private readonly context: SolanaContext, private readonly pdas: PdaFactory) {}
-  async expireOrder(order: StoredOrder): Promise<string> { const owner = new PublicKey(order.owner), market = new PublicKey(order.market); return this.context.send((this.context.program.methods as any).expireOrder().accountsStrict({ relayer: this.context.walletPublicKey, config: this.pdas.config()[0], userAccount: this.pdas.userAccount(owner)[0], order: new PublicKey(order.order_pda), market, position: this.pdas.position(market, owner)[0] }).transaction()); }
   async cancelOrderAfterLock(order: StoredOrder): Promise<string> { const owner = new PublicKey(order.owner), market = new PublicKey(order.market); return this.context.send((this.context.program.methods as any).cancelOrderAfterLock().accountsStrict({ relayer: this.context.walletPublicKey, config: this.pdas.config()[0], owner, userAccount: this.pdas.userAccount(owner)[0], order: new PublicKey(order.order_pda), market, position: this.pdas.position(market, owner)[0] }).transaction()); }
   async settleClobFill(fill: Fill, buyerOrder: string, sellerOrder: string): Promise<string> {
     if (fill.kind !== "DIRECT" || !fill.buyer || !fill.seller || fill.outcome_index === undefined) throw new AnchorClientError(`fill ${fill.id} is not a complete direct fill`);

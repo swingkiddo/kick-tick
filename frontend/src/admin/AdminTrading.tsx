@@ -222,7 +222,6 @@ function DevTradingPanel() {
         uiExpiresAtIso: new Date(market.expiresAt * 1000).toISOString(),
         nowUnixSeconds,
         remainingSeconds: market.expiresAt - nowUnixSeconds,
-        orderExpiresAt: market.expiresAt,
         chainMarket,
         chainExpiresAt: chainMarket?.expiresAt?.toString(),
         chainRemainingSeconds: chainMarket ? Number(chainMarket.expiresAt) - nowUnixSeconds : undefined,
@@ -233,7 +232,7 @@ function DevTradingPanel() {
       if (!chainMarket) throw new Error('On-chain market state is unavailable. Refresh the selected market.');
       const chainExpiresAt = Number(chainMarket.expiresAt);
       if (!Number.isSafeInteger(chainExpiresAt) || chainExpiresAt <= nowUnixSeconds) throw new Error('Selected market deadline has passed on-chain.');
-      const id = await submitOrder({ market: market.address, side, outcomeIndex: outcome, priceBps: Number(pricePercent) * 100, quantity: orderQuantity, expiresAt: Math.min(market.expiresAt, chainExpiresAt) });
+      const id = await submitOrder({ market: market.address, side, outcomeIndex: outcome, priceBps: Number(pricePercent) * 100, quantity: orderQuantity });
       setMessage(`order_ack: ${id}`);
     }
     catch (error) { setMessage(`order_rejected: ${error instanceof Error ? error.message : String(error)}`); }

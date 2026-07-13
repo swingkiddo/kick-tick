@@ -123,7 +123,6 @@ signature and Order PDA are included in the relayer payload.
       "price_bps": 5000,
       "quantity": "1000000",
       "nonce": "1",
-      "expires_at": 1712345678,
       "order_pda": "<order-pda>",
       "create_tx_signature": "<confirmed-solana-signature>"
     },
@@ -137,11 +136,12 @@ exact field order defined by `src/clob/protocol.ts`, not arbitrary JSON
 serialization. The relayer verifies the wallet signature, network/program
 context, confirmed instruction accounts, and the Order PDA's owner, market,
 side, outcome, price, quantity, and nonce fields before inserting the order.
-The decoder expects the current 118-byte account layout.
+The decoder requires the current 110-byte account layout and rejects stale
+layouts explicitly.
 
 Intake currently accepts binary markets only, prices from 100 to 9,900 bps in
-100-bps ticks, quantities of at least 100 base units, and orders expiring no
-later than the market. The relayer stops new intake two seconds before the
+100-bps ticks and quantities of at least 100 base units. Orders inherit the
+market lifecycle; the relayer stops new intake two seconds before the
 stored market deadline. Success returns `order_ack`; validation or chain
 mismatch returns `order_rejected`. Matching then runs with price-time priority.
 

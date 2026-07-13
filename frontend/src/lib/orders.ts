@@ -1,6 +1,6 @@
 import type { OrderSide } from './clobTypes';
 
-export const ORDER_PROTOCOL_VERSION = 1;
+export const CLOB_PROTOCOL_VERSION = 1;
 
 export interface UnsignedOrder {
   version: number;
@@ -13,7 +13,6 @@ export interface UnsignedOrder {
   price_bps: number;
   quantity: string;
   nonce: string;
-  expires_at: number;
   order_pda: string;
   create_tx_signature: string;
 }
@@ -55,7 +54,6 @@ export function canonicalOrderMessage(order: UnsignedOrder): string {
     `price_bps=${order.price_bps}`,
     `quantity=${order.quantity}`,
     `nonce=${order.nonce}`,
-    `expires_at=${order.expires_at}`,
     `order_pda=${order.order_pda}`,
     `create_tx_signature=${order.create_tx_signature}`,
     '',
@@ -85,7 +83,6 @@ export function validateOrder(order: UnsignedOrder): void {
   }
   if (!Number.isInteger(order.outcome_index) || order.outcome_index < 0 || order.outcome_index > 2) throw new Error('Invalid outcome.');
   if (!/^[1-9][0-9]*$/.test(order.nonce)) throw new Error('Order nonce must be a positive decimal string.');
-  if (order.expires_at <= Math.floor(Date.now() / 1000)) throw new Error('Order expiry must be in the future.');
 }
 
 export async function sha256Hex(message: string): Promise<string> {

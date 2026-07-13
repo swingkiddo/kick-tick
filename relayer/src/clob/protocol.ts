@@ -40,7 +40,6 @@ export function canonicalOrderMessage(payload: OrderPayload): Uint8Array {
     price_bps: payload.price_bps,
     quantity: payload.quantity,
     nonce: payload.nonce,
-    expires_at: payload.expires_at,
     order_pda: payload.order_pda,
     create_tx_signature: payload.create_tx_signature,
   });
@@ -73,17 +72,16 @@ function validateBase58(value: string, name: string): void {
   try { new PublicKey(value); } catch { throw new ProtocolError(`${name} must be a valid Solana public key`); }
 }
 
-function validateCommon(payload: { version: number; network: string; program_id: string; owner: string; nonce: string; expires_at: number }, now: number): void {
-  if (payload.version !== 1) throw new ProtocolError("unsupported protocol version");
+function validateCommon(payload: { network: string; program_id: string; owner: string; nonce: string }): void {
   if (!payload.network) throw new ProtocolError("network is required");
   validateBase58(payload.program_id, "program_id");
   validateBase58(payload.owner, "owner");
   positiveDecimal(payload.nonce, "nonce");
-  if (!Number.isSafeInteger(payload.expires_at) || payload.expires_at <= now) throw new ProtocolError("message has expired");
 }
 
-export function validateOrderPayload(payload: OrderPayload, now = Math.floor(Date.now() / 1000)): bigint {
-  validateCommon(payload, now);
+export function validateOrderPayload(payload: OrderPayload): bigint {
+  if (payload.version !== 1) throw new ProtocolError("unsupported CLOB protocol version");
+  validateCommon(payload);
   validateBase58(payload.market, "market");
   validateBase58(payload.order_pda, "order_pda");
   if (!payload.create_tx_signature) throw new ProtocolError("create_tx_signature is required");
@@ -98,7 +96,9 @@ export function validateOrderPayload(payload: OrderPayload, now = Math.floor(Dat
 }
 
 export function validateCancellationPayload(payload: CancellationPayload, now = Math.floor(Date.now() / 1000)): void {
-  validateCommon(payload, now);
+  if (payload.version !== 1) throw new ProtocolError("unsupported CLOB protocol version");
+  validateCommon(payload);
+  if (!Number.isSafeInteger(payload.expires_at) || payload.expires_at <= now) throw new ProtocolError("message has expired");
   if (!/^[a-f0-9]{64}$/.test(payload.order_id)) throw new ProtocolError("order_id must be a SHA-256 hex digest");
   validateBase58(payload.order_pda, "order_pda");
   if (!payload.cancel_tx_signature) throw new ProtocolError("cancel_tx_signature is required");
@@ -116,8 +116,8 @@ function verify(owner: string, bytes: Uint8Array, signature: Uint8Array): void {
   if (!nacl.sign.detached.verify(bytes, signature, publicKey)) throw new ProtocolError("invalid Ed25519 signature");
 }
 
-export function verifySignedOrder(order: SignedOrder, now?: number): { id: string; quantity: bigint } {
-  const quantity = validateOrderPayload(order.payload, now);
+export function verifySignedOrder(order: SignedOrder): { id: string; quantity: bigint } {
+  const quantity = validateOrderPayload(order.payload);
   const signature = decodeSignature(order.signature);
   verify(order.payload.owner, canonicalOrderMessage(order.payload), signature);
   return { id: orderId(order.payload, signature), quantity };

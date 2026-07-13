@@ -18,7 +18,7 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE TABLE IF NOT EXISTS orders (
         id TEXT PRIMARY KEY, market TEXT NOT NULL REFERENCES markets(market), owner TEXT NOT NULL, signature TEXT NOT NULL,
         version INTEGER NOT NULL, network TEXT NOT NULL, program_id TEXT NOT NULL, side TEXT NOT NULL,
-        outcome_index INTEGER NOT NULL, price_bps INTEGER NOT NULL, nonce TEXT NOT NULL, expires_at INTEGER NOT NULL,
+        outcome_index INTEGER NOT NULL, price_bps INTEGER NOT NULL, nonce TEXT NOT NULL,
         original_quantity TEXT NOT NULL, remaining_quantity TEXT NOT NULL, pending_quantity TEXT NOT NULL DEFAULT '0',
         status TEXT NOT NULL, priority_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
         payload_json TEXT NOT NULL
@@ -144,5 +144,48 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX fills_pending ON fills(status, market);
       CREATE INDEX fills_active_sequence ON fills(market, market_sequence)
         WHERE status IN ('MATCHED', 'SUBMITTED', 'UNKNOWN');`,
+  },
+  {
+    version: 7,
+    name: "market_scoped_order_lifetime",
+    sql: `
+      DROP INDEX order_cleanup_active;
+      DROP INDEX order_cleanup_pending;
+      DROP TABLE order_cleanup;
+      DELETE FROM fills;
+      DELETE FROM orders;
+      DROP INDEX orders_owner_nonce;
+      DROP INDEX orders_book;
+      CREATE TABLE orders_next (
+        id TEXT PRIMARY KEY, market TEXT NOT NULL REFERENCES markets(market), owner TEXT NOT NULL, signature TEXT NOT NULL,
+        version INTEGER NOT NULL, network TEXT NOT NULL, program_id TEXT NOT NULL, side TEXT NOT NULL,
+        outcome_index INTEGER NOT NULL, price_bps INTEGER NOT NULL, nonce TEXT NOT NULL,
+        original_quantity TEXT NOT NULL, remaining_quantity TEXT NOT NULL, pending_quantity TEXT NOT NULL DEFAULT '0',
+        order_pda TEXT, create_tx_signature TEXT,
+        status TEXT NOT NULL, priority_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        payload_json TEXT NOT NULL
+      );
+      DROP TABLE orders;
+      ALTER TABLE orders_next RENAME TO orders;
+      CREATE UNIQUE INDEX orders_owner_nonce ON orders(owner, nonce);
+      CREATE INDEX orders_book ON orders(market, outcome_index, side, status, price_bps, priority_at);
+      CREATE TABLE order_cleanup (
+        id TEXT PRIMARY KEY,
+        order_id TEXT NOT NULL REFERENCES orders(id),
+        order_pda TEXT NOT NULL,
+        market TEXT NOT NULL REFERENCES markets(market),
+        owner TEXT NOT NULL,
+        action_type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        tx_signature TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE UNIQUE INDEX order_cleanup_active
+        ON order_cleanup(order_id, action_type)
+        WHERE status IN ('PENDING', 'RUNNING', 'FAILED');
+      CREATE INDEX order_cleanup_pending ON order_cleanup(status, market, created_at);`,
   },
 ];

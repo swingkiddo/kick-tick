@@ -57,7 +57,8 @@ export class ClobWsApi {
     const accounts = (ix as any).accounts as PublicKey[];
     if (!accounts?.[0]?.equals(new PublicKey(payload.owner)) || !accounts?.[2]?.equals(new PublicKey(payload.market)) || !accounts?.[3]?.equals(new PublicKey(payload.order_pda))) throw new ProtocolError("create_order accounts do not match payload");
     const info = await this.options.connection.getAccountInfo(new PublicKey(payload.order_pda), "confirmed");
-    if (!info || info.data.length < 118) throw new ProtocolError("order PDA is missing");
+    if (!info) throw new ProtocolError("order PDA is missing");
+    if (info.data.length !== 110) throw new ProtocolError(`incompatible OrderAccount layout: expected 110 bytes, received ${info.data.length}`);
     const d = info.data;
     const owner = new PublicKey(d.subarray(8, 40));
     const market = new PublicKey(d.subarray(40, 72));

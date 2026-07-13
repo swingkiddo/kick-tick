@@ -11,6 +11,7 @@ const walletDir = process.env.TEST_WALLETS_DIR || path.resolve(__dirname, "../..
 const names = (process.env.TEST_WALLETS || "wallet-01.json,wallet-02.json").split(",").map(value => value.trim()).filter(Boolean);
 const market = process.env.TEST_MARKET || "";
 const programId = process.env.KICKTICK_PROGRAM_ID || "LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND";
+const network = process.env.SOLANA_NETWORK || "devnet";
 const quantity = process.env.TEST_QUANTITY || "100";
 const price = Number(process.env.TEST_PRICE_BPS || "5000");
 
@@ -21,9 +22,9 @@ function load(name: string): Keypair {
 
 function signedOrder(wallet: Keypair, side: "BUY" | "SELL", nonce: string): SignedOrder {
   const payload: OrderPayload = {
-    version: 1, network: "devnet", program_id: programId, market,
+    version: 1, network, program_id: programId, market,
     owner: wallet.publicKey.toBase58(), side, outcome_index: 0,
-    price_bps: price, quantity, nonce, expires_at: Math.floor(Date.now() / 1000) + 3600,
+    price_bps: price, quantity, nonce,
     order_pda: "11111111111111111111111111111111", create_tx_signature: "test-only",
   };
   return { payload, signature: Buffer.from(nacl.sign.detached(canonicalOrderMessage(payload), wallet.secretKey)).toString("base64") };

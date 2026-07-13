@@ -80,7 +80,7 @@ export default function HomePage() {
       if (activeMarket.outcomeNames.length !== 2) throw new Error('Trading is temporarily limited to binary YES/NO markets.');
       setTransactionState('Signing limit order…');
       if (orderPreview.quantity <= 0n) throw new Error('Order produces zero shares.');
-      const orderId = await submitOrder({ market: activeMarket.address, side, outcomeIndex, priceBps: Number(priceBps), quantity: orderPreview.quantity.toString(), expiresAt: Math.max(Math.floor(Date.now() / 1000) + 5, activeMarket.expiresAt - 2) });
+      const orderId = await submitOrder({ market: activeMarket.address, side, outcomeIndex, priceBps: Number(priceBps), quantity: orderPreview.quantity.toString() });
       setTransactionState(`Order accepted: ${orderId.slice(0, 12)}…`);
     } catch (submitError) { setTransactionState(submitError instanceof Error ? submitError.message : 'Order was not accepted.'); }
   };

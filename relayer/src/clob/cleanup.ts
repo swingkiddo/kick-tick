@@ -1,8 +1,7 @@
 import { ClobStore } from "./store";
-import type { CleanupActionType, CleanupIntent, StoredOrder } from "./types";
+import type { CleanupIntent, StoredOrder } from "./types";
 
 export interface OrderCleanupClient {
-  expireOrder(order: StoredOrder): Promise<string>;
   cancelOrderAfterLock(order: StoredOrder): Promise<string>;
   orderExists(orderPda: string): Promise<boolean>;
 }
@@ -10,10 +9,6 @@ export interface OrderCleanupClient {
 /** Executes durable order releases and only publishes terminal local state after chain proof. */
 export class OrderCleanupProcessor {
   constructor(private readonly store: ClobStore, private readonly chain: OrderCleanupClient) {}
-
-  enqueueExpired(nowSeconds = Math.floor(Date.now() / 1000)): CleanupIntent[] {
-    return this.store.listExpiredOrders(nowSeconds).map(order => this.store.createCleanupIntent(order, "EXPIRE"));
-  }
 
   enqueueMarket(market: string): CleanupIntent[] {
     return this.store.listOpenOrders(market).map(order => this.store.createCleanupIntent(order, "CANCEL_AFTER_LOCK"));
@@ -45,7 +40,7 @@ export class OrderCleanupProcessor {
         this.store.confirmCleanup(intent.id);
         return;
       }
-      const signature = await this.submit(intent.action_type, order);
+      const signature = await this.chain.cancelOrderAfterLock(order);
       if (await this.chain.orderExists(intent.order_pda)) {
         throw new Error(`order ${intent.order_pda} still exists after confirmed cleanup ${signature}`);
       }
@@ -56,7 +51,4 @@ export class OrderCleanupProcessor {
     }
   }
 
-  private submit(action: CleanupActionType, order: StoredOrder): Promise<string> {
-    return action === "EXPIRE" ? this.chain.expireOrder(order) : this.chain.cancelOrderAfterLock(order);
-  }
 }

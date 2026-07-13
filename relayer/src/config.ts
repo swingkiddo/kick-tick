@@ -13,6 +13,7 @@ export const DEFAULT_KICKTICK_PROGRAM_ID = new PublicKey(constants.kicktickProgr
 export const DEFAULT_TXORACLE_PROGRAM_ID = new PublicKey(constants.txoracleProgramId);
 
 export interface Config {
+  network: string;
   txlineJwt: string;
   txlineApiToken: string;
   txlineApiHost: string;
@@ -46,6 +47,7 @@ export function loadConfig(): Config {
     }
   }
   return {
+    network: process.env.SOLANA_NETWORK || constants.network,
     txlineJwt: process.env.TXLINE_JWT || "",
     txlineApiToken: process.env.TXLINE_API_TOKEN || "",
     txlineApiHost: process.env.TXLINE_API_HOST || constants.txlineApiHost,

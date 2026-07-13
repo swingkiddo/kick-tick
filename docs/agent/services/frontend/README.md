@@ -12,7 +12,13 @@ status: active
 
 The Vite/React frontend is the wallet-facing CLOB terminal. It shows live markets and per-outcome depth, signs native-SOL limit orders and cancellations, restores private open orders after wallet authentication, and sends on-chain deposit, withdraw, and claim transactions through the generated Anchor IDL.
 
-`src/lib/orders.ts` owns the exact canonical message format shared with the relayer. `src/lib/ClobProvider.tsx` handles reconnects, wallet challenge-response authentication, public orderbooks, private orders, fills, and positions. `src/lib/kicktickClient.ts` loads `/idl/kicktick.json` and derives user, vault, market, and position PDAs.
+`src/lib/orders.ts` owns the exact canonical message format shared with the
+relayer. Signed orders inherit the market lifetime and have no independent
+expiry; signed cancellation envelopes retain a short message TTL.
+`src/lib/ClobProvider.tsx` handles reconnects, wallet challenge-response
+authentication, public orderbooks, private orders, fills, and positions.
+`src/lib/kicktickClient.ts` loads `/idl/kicktick.json` and derives user, vault,
+market, and position PDAs.
 
 The wallet UI always requests `cancel_all` before a standard withdrawal. Market data is live from the relayer; it does not show demo pools or USDT balances.
 

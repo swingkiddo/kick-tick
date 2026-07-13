@@ -52,11 +52,17 @@ outcome_index=0
 price_bps=5000
 quantity=100
 nonce=123456
-expires_at=1710000000
+order_pda=<order PDA>
+create_tx_signature=<confirmed signature>
 
 ```
 
-`order_id` is SHA-256 of those canonical bytes followed by the raw 64-byte Ed25519 signature. A cancellation is independently signed with the `kicktick-clob-cancellation` domain and fields `version`, `network`, `program_id`, `owner`, `order_id`, `nonce`, and `expires_at` in that order.
+`order_id` is SHA-256 of those canonical bytes followed by the raw 64-byte
+Ed25519 signature. Orders inherit the linked market status and deadline; they
+do not carry an independent expiry. A cancellation is independently signed
+with the `kicktick-clob-cancellation` domain and fields `version`, `network`,
+`program_id`, `owner`, `order_id`, `nonce`, and `expires_at` in that order. That
+`expires_at` is only a short-lived message TTL.
 
 ## WebSocket API
 
@@ -66,11 +72,18 @@ The relayer WebSocket is configured by `VITE_RELAYER_WS_URL` (or defaults to por
 2. Sign `kicktick-clob-auth\nowner=<owner>\nchallenge=<challenge>\n` from the server response.
 3. Send `auth_response` with `{ owner, signature }`.
 
-Public clients subscribe with `subscribe_market` and `subscribe_orderbook`, each carrying `{ market }`. They receive `market_update` and `orderbook`; the latter groups bid/ask levels by `outcome_index`. Authenticated clients receive `private_orders` after authentication and use `submit_order`, `cancel_order`, or `cancel_all`. Order transitions are `OPEN`, `PARTIAL`, `FILLED`, `CANCELLED`, `EXPIRED`, and `REJECTED`; fill transitions are `MATCHED`, `SUBMITTED`, `CONFIRMED`, and `FAILED`.
+Public clients subscribe with `subscribe_market` and `subscribe_orderbook`, each carrying `{ market }`. They receive `market_update` and `orderbook`; the latter groups bid/ask levels by `outcome_index`. Authenticated clients receive `private_orders` after authentication and use `submit_order`, `cancel_order`, or `cancel_all`. Order transitions are `OPEN`, `PARTIAL`, `FILLED`, `CANCELLED`, and `REJECTED`; fill transitions are `MATCHED`, `SUBMITTED`, `CONFIRMED`, and `FAILED`.
 
 ## SQLite durability and recovery
 
 `CLOB_DB_PATH` names the SQLite database. It runs in WAL mode with migrations, foreign keys, and a busy timeout. It persists markets, signed orders, fills, nonce uniqueness, and schema migrations. On startup the relayer reloads open books and reconciles pending fills using on-chain `fillSequence` before accepting new fills.
+
+Migration 7 removes the obsolete per-order expiry column. Because signatures
+and order IDs from the pre-change development format cover that removed field,
+the migration explicitly clears existing orders, fills, and cleanup intents
+instead of interpreting incompatible signed state as the current format. This is compatible with the
+accepted fresh-deployment strategy; operators must not run it against a
+deployment with user funds still reserved by old Order PDAs.
 
 `./scripts/run.sh relayer` mounts `relayer/data/` at `/app/data` and defaults `CLOB_DB_PATH` to `/app/data/kicktick-clob.sqlite`. The directory and database artifacts are ignored by Git.
 

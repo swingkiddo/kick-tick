@@ -61,7 +61,6 @@ export class AnchorClient {
   getMarketParams(address: string): Promise<{ period: number; baselineA: number; baselineB: number }> { return this.accounts.getMarketParams(address); }
   getNextFillSequence(market: string): Promise<bigint> { return this.accounts.getNextFillSequence(market); }
   orderExists(order: string): Promise<boolean> { return this.accounts.orderExists(order); }
-  expireOrder(order: StoredOrder): Promise<string> { return this.fills.expireOrder(order); }
   cancelOrderAfterLock(order: StoredOrder): Promise<string> { return this.fills.cancelOrderAfterLock(order); }
   settleClobFill(fill: Fill, buyerOrder: string, sellerOrder: string): Promise<string> { return this.fills.settleClobFill(fill, buyerOrder, sellerOrder); }
   settleCompleteSetFill(fill: Fill, orders: StoredOrder[]): Promise<string> { return this.fills.settleCompleteSetFill(fill, orders); }

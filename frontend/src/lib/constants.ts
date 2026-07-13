@@ -3,7 +3,7 @@
 
 export const CONFIG = {
   // Solana cluster
-  cluster: 'devnet',
+  cluster: import.meta.env.VITE_SOLANA_NETWORK || 'devnet',
   rpcUrl: import.meta.env.VITE_SOLANA_RPC_URL || 'https://api.devnet.solana.com',
 
   // CLOB program deployment

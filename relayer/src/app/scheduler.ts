@@ -42,7 +42,6 @@ export class RelayerScheduler {
       fillSettlement.reconcileAndRetry().catch(error => console.warn("Periodic fill reconciliation failed:", error instanceof Error ? error.message : error));
     }, 5_000));
     this.timers.push(setInterval(() => {
-      orderCleanup.enqueueExpired();
       orderCleanup.processPending().catch(error => console.warn("Order cleanup failed:", error instanceof Error ? error.message : error));
     }, 5_000));
     this.timers.push(setInterval(() => {

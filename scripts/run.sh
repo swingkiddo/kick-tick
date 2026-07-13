@@ -37,6 +37,7 @@ run_frontend() {
     $wallet_mount \
     -v /app/node_modules \
     -e VITE_KICKTICK_PROGRAM_ID=LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND \
+    -e VITE_SOLANA_NETWORK=devnet \
     -e VITE_SOLANA_RPC_URL=https://api.devnet.solana.com \
     -p 3000:3000 \
     "$image"

@@ -189,7 +189,7 @@ These locations must be updated explicitly; copying the IDL is insufficient:
 | `frontend/src/lib/clobTypes.ts` | Remove the pending-resolution status from the public client type. |
 | `relayer/src/infrastructure/solana/account-reader.ts` | Remove `resolvedPending` mapping and reject unknown Config schema versions. |
 | `relayer/src/domain/markets.ts` and lifecycle/action modules | Remove `RESOLVED_PENDING`/CONFIRM transitions and recovery work. |
-| `relayer/src/clob/ws-api.ts` | Keep the 118-byte Order decoder, but require the configured program ID/schema generation before accepting it. |
+| `relayer/src/clob/ws-api.ts` | Require the 110-byte market-scoped Order layout and reject stale account lengths explicitly. |
 
 Any additional direct `getAccountInfo` decoder found by repository search must
 be added to this table before the layout implementation is merged.

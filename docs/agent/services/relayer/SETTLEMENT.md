@@ -42,7 +42,7 @@ When a relayer restarts, it reloads `MATCHED` and `SUBMITTED` fills from SQLite,
 Complete-set orders are expanded from SQLite into full `StoredOrder` records,
 sorted by `outcome_index`, and submitted as YES then NO. Ternary CLOB orders are
 rejected before matching. BUY reserve views use the same ceil calculation as
-the program, and the manual Order PDA decoder expects the current 118-byte
+the program, and the manual Order PDA decoder expects the current 110-byte
 layout with `nonce` at byte offset 100.
 
 ### Fill state machine
