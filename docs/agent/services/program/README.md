@@ -122,6 +122,7 @@ kicktick/programs/kicktick/src/
 ## Related Docs
 
 - `program/ARCHITECTURE.md` — full PDA account model
+- `program/INVARIANTS.md` — security, accounting, lifecycle, and oracle invariants
 - `program/BUILD.md` — build, test, debug
 - `program/DEPLOY.md` — deploy to devnet/mainnet
 - `operations/TROUBLESHOOTING.md` — error codes and fixes
