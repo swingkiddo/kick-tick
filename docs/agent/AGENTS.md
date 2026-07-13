@@ -19,7 +19,10 @@ tags: [index, navigation, entry-point]
 
 ## Project DNA
 
-Sub-minute micro prediction markets on Solana. Create + settle markets in <60s using live TxODDS oracle odds + on-chain Merkle proof settlement.
+In-play Micro Prediction Markets on Solana. Create and resolve short sports
+event markets in under 60 seconds using live TxODDS/TxLINE data and on-chain
+Merkle-proof settlement. The product follows a Polymarket-style position and
+outcome model for fast in-play events.
 
 ---
 
@@ -27,7 +30,7 @@ Sub-minute micro prediction markets on Solana. Create + settle markets in <60s u
 
 | # | Subsystem | Dir | Language | Purpose |
 |---|-----------|-----|----------|---------|
-| 1 | **Anchor Program** | `kicktick/programs/kicktick/` | Rust (Anchor 1.0.0) | On-chain PDAs, CPI settlement, bet accounting |
+| 1 | **Anchor Program** | `kicktick/programs/kicktick/` | Rust (Anchor 1.0.0) | On-chain PDAs, positions, outcomes, CPI resolution |
 | 2 | **Relayer** | `relayer/` | Node/TS | Off-chain crank: SSE ingestion, market triggers, proof gathering, tx builder |
 | 3 | **Frontend** | `frontend/` | Next.js + React + Tailwind | UI with wallet, market cards, live odds |
 
@@ -46,20 +49,26 @@ docs/agent/
 │   ├── program/                   ← Anchor smart contract (deep docs)
 │   │   ├── README.md              ← purpose, PDA overview, key concepts
 │   │   ├── ARCHITECTURE.md        ← account model, PDA seeds, state
-│   │   ├── INSTRUCTIONS.md        ← 12 instructions: accounts, args, logic
+│   │   ├── INSTRUCTIONS.md        ← 23 instructions: accounts, args, logic
 │   │   ├── CONSTANTS.md           ← seeds, enums, config, errors, StatKey
 │   │   ├── BUILD.md               ← build, test, debug
 │   │   └── DEPLOY.md              ← deploy to devnet/mainnet via Docker
-│   ├── relayer/                   ← off-chain crank (stub)
-│   │   └── README.md              ← purpose, modules, current state
+│   ├── relayer/                   ← durable CLOB and off-chain crank
+│   │   ├── README.md              ← purpose, runtime modes, current state
+│   │   ├── ARCHITECTURE.md        ← application/domain/infrastructure boundaries
+│   │   ├── API.md                 ← WebSocket, CLOB, and test-control protocol
+│   │   ├── STREAMS.md             ← TxLINE auth, SSE parsing, reconnect behavior
+│   │   ├── TRIGGERS.md            ← event and timeout market rules
+│   │   ├── SETTLEMENT.md          ← fill recovery and proof resolution
+│   │   └── BUILD.md               ← Docker build, run, and diagnostics
 │   └── frontend/                  ← Next.js UI (stub)
-│       └── README.md              ← components, demo-only state
+│       └── README.md              ← live trading components and runtime state
 ├── integration/                   ← cross-service docs
 │   ├── DATA-FLOW.md               ← end-to-end: TxLINE → relayer → chain → UI
 │   ├── DEPENDENCIES.md            ← tech stack, versions, dep graph
 │   └── ENVIRONMENT.md             ← program IDs, endpoints, env vars
 └── operations/                    ← how-to guides
-    ├── WORKFLOWS.md               ← deploy, add market type, debug
+    ├── WORKFLOWS.md               ← deploy, add market definition, debug
     ├── STRUCTURE.md               ← full file tree
     └── TROUBLESHOOTING.md         ← error codes, fixes, debug commands
 ```
@@ -80,10 +89,10 @@ All docs carry YAML frontmatter (`id`, `type`, `service`, `depends_on`, `related
 
 | Component | Address |
 |-----------|---------|
-| KickTick program | `CCmcpUZttSJqUabxBcyvHp4uC89EkrXce5YSEvRgE7tc` |
+| KickTick program | `LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND` |
 | TxOracle program | `6pW64gN1s2uqjHkn1unFeEjAwJkPGHoppGvS715wyP2J` |
 | TxL mint (Token-2022) | `4Zao8ocPhmMgq7PdsYWyxvqySMGx7xb9cMftPMkEokRG` |
-| USDT mint (Token) | `ELWTKspHKCnCfCiCiqYw1EDH77k8VCP74dK9qytG2Ujh` |
+| USDC collateral mint (Token) | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` |
 | RPC | `https://api.devnet.solana.com` |
 | TxLINE API | `https://txline-dev.txodds.com` |
 
@@ -96,15 +105,10 @@ All docs carry YAML frontmatter (`id`, `type`, `service`, `depends_on`, `related
 ./scripts/build.sh [all|contracts|frontend|relayer] [dev|prod]  # Docker build
 ./scripts/deploy.sh [devnet|mainnet] [priority_fee]              # Docker deploy
 
-# Anchor
-anchor build                          # Build program
-anchor deploy --provider.cluster devnet  # Deploy to devnet
-anchor test                           # Run tests
-
-# Relayer
-cd relayer && npx ts-node src/scripts/cpi-spike.ts  # Run CPI spike test
-cd relayer && npx ts-node src/scripts/verify-tokens.ts  # Check token mints
-
-# Frontend
-cd frontend && npm run dev              # Dev server
+# Run services through Docker wrappers
+./scripts/run.sh contracts             # Contracts diagnostics container
+./scripts/run.sh relayer               # Full relayer runtime on :8080
+./scripts/run.sh frontend              # Frontend on :3000
+./scripts/run.sh all -d                # All services, detached
+./scripts/run.sh test-runner           # JSON-wallet CLOB smoke runner
 ```

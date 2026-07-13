@@ -1,0 +1,91 @@
+import { EventEmitter } from "events";
+import { AnchorClient } from "../clients/anchor-client";
+import { ClobStore } from "./store";
+import type { Fill } from "../domain/settlement/types";
+
+/** One queue per market prevents Solana account lock contention while separate markets run concurrently. */
+export class FillSettlementQueue extends EventEmitter {
+  private readonly tails = new Map<string, Promise<void>>();
+
+  constructor(private readonly store: ClobStore, private readonly anchor: AnchorClient) { super(); }
+
+  submit(fill: Fill): Promise<void> {
+    const previous = this.tails.get(fill.market) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(() => this.settle(fill));
+    this.tails.set(fill.market, next);
+    return next.finally(() => { if (this.tails.get(fill.market) === next) this.tails.delete(fill.market); });
+  }
+
+  /** Wait until all fills already queued for a market have reached a terminal state. */
+  drain(market: string): Promise<void> {
+    return this.tails.get(market) ?? Promise.resolve();
+  }
+
+  /** Wait for all fills accepted before shutdown to leave the submission queues. */
+  async drainAll(): Promise<void> {
+    await Promise.all([...this.tails.values()].map(tail => tail.catch(() => undefined)));
+  }
+
+  private async settle(fill: Fill): Promise<void> {
+    const market = this.store.getMarket(fill.market);
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    if (!market || market.state !== "OPEN" || nowSeconds >= market.expires_at) {
+      const reason = !market
+        ? `fill ${fill.id} cancelled: market is missing`
+        : `fill ${fill.id} cancelled: market is ${market.state}${nowSeconds >= market.expires_at ? " and expired" : ""}`;
+      this.store.cancelFill(fill.id, reason);
+      this.emit("failed", this.store.getFill(fill.id), new Error(reason));
+      return;
+    }
+
+    try {
+      const signature = fill.kind === "COMPLETE_SET"
+        ? await this.anchor.settleCompleteSetFill(fill, [...fill.maker_order_ids, ...fill.taker_order_ids]
+          .map(id => {
+            const order = this.store.getOrder(id);
+            if (!order) throw new Error(`missing complete-set order ${id}`);
+            return order;
+          })
+          .sort((a, b) => a.outcome_index - b.outcome_index))
+        : await this.anchor.settleClobFill(fill, this.orderPdaFor(fill, fill.buyer!), this.orderPdaFor(fill, fill.seller!));
+      this.store.markFillSubmitted(fill.id, signature);
+      this.store.confirmFill(fill.id);
+      this.emit("confirmed", this.store.getFill(fill.id));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/MarketNotOpen|DeadlinePassed|Market is not open|Deadline passed/i.test(message)) {
+        this.store.cancelFill(fill.id, message);
+      } else if (/timeout|timed out|blockhash|confirm|transport|network|unknown/i.test(message)) {
+        // A timeout/transport error does not prove the transaction failed. Keep the
+        // reservation until reconciliation observes the market fill sequence.
+        this.store.markFillUnknown(fill.id, message);
+      } else {
+        this.store.releaseFill(fill.id, message);
+      }
+      this.emit("failed", this.store.getFill(fill.id), error);
+      throw error;
+    }
+  }
+
+  private orderPdaFor(fill: Fill, owner: string): string {
+    for (const id of [...fill.maker_order_ids, ...fill.taker_order_ids]) {
+      const order = this.store.getOrder(id);
+      if (order?.owner === owner) return order.order_pda;
+    }
+    throw new Error(`fill ${fill.id} has no order for ${owner}`);
+  }
+
+  async reconcile(): Promise<{ confirmed: string[]; retry: string[] }> {
+    const confirmed: string[] = [], retry: string[] = [];
+    for (const fill of this.store.listPendingFills()) {
+      const next = await this.anchor.getNextFillSequence(fill.market);
+      if (next > fill.market_sequence) {
+        this.store.confirmFill(fill.id);
+        confirmed.push(fill.id);
+      } else {
+        retry.push(fill.id);
+      }
+    }
+    return { confirmed, retry };
+  }
+}

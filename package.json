@@ -1,8 +1,12 @@
 {
+  "scripts": {
+    "fund": "npx ts-node kicktick/scripts/fund-devnet-wallets.ts"
+  },
   "dependencies": {
     "@solana/spl-token": "^0.4.14"
   },
   "devDependencies": {
-    "@types/bs58": "^4.0.4"
+    "@types/bs58": "^4.0.4",
+    "vite-plugin-node-polyfills": "^0.28.0"
   }
 }

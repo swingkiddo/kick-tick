@@ -4,17 +4,17 @@
 resolution = true
 skip-lint = false
 
-[programs.devnet]
-kicktick = "a9G9tTEmeALLBi2zf7zR4adbpR4U1N3r6cgRtZUV3o2"
-
 [programs.localnet]
-kicktick = "CCmcpUZttSJqUabxBcyvHp4uC89EkrXce5YSEvRgE7tc"
+kicktick = "LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND"
+
+[programs.devnet]
+kicktick = "LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND"
 
 [provider]
 cluster = "devnet"
-wallet = "~/.config/solana/id.json"
+wallet = "kicktick-deployer.json"
 
 [scripts]
-test = "yarn run ts-mocha -p ./tsconfig.json -t 1000000 tests/**/*.ts"
+test = "npm run test"
 
 [hooks]

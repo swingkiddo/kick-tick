@@ -6,13 +6,20 @@ import type {
   OddsRecord,
   StatValidationResult,
   SseMessage,
-} from "@swingkiddo/txodds-client/dist/types";
+} from "@swingkiddo/txodds-client";
 import { Config } from "../config";
+import {
+  normalizeScoresRecord,
+  parseRawScoreEventPayload,
+  parseScoresUpdatesBody,
+} from "../infrastructure/txline/score-mapper";
 
 export interface TxLineSseEvent {
   id?: string;
   event?: string;
   data: string;
+  /** Increments when a new underlying SSE connection is established. */
+  connectionId: number;
 }
 
 export interface TxLineClientEvents {
@@ -25,13 +32,22 @@ export interface TxLineClientEvents {
 
 export class TxLineClient extends EventEmitter {
   private client: TxOddsClient;
+  private txlineApiHost: string;
+  private txlineJwt: string;
+  private txlineApiToken: string;
   private _lastEventAt: number = 0;
   private _reconnectAttempts: number = 0;
   private _heartbeatTimer?: ReturnType<typeof setTimeout>;
   private _stopped: boolean = false;
+  private stopRequested: boolean = false;
+  private activeIterator?: AsyncIterator<SseMessage>;
+  private connectionId: number = 0;
 
   constructor(config: Config) {
     super();
+    this.txlineApiHost = config.txlineApiHost.replace(/\/+$/, "");
+    this.txlineJwt = config.txlineJwt;
+    this.txlineApiToken = config.txlineApiToken;
     this.client = new TxOddsClient(config.txlineApiHost);
     if (config.txlineJwt) {
       this.client.setJwt(config.txlineJwt);
@@ -50,23 +66,36 @@ export class TxLineClient extends EventEmitter {
   }
 
   async authenticate(): Promise<string> {
-    return this.client.authenticate();
+    const jwt = await this.client.authenticate();
+    this.txlineJwt = jwt;
+    return jwt;
   }
 
   setJwt(jwt: string): void {
+    this.txlineJwt = jwt;
     this.client.setJwt(jwt);
   }
 
   setApiToken(token: string): void {
+    this.txlineApiToken = token;
     this.client.setApiToken(token);
   }
 
   async *streamScores(): AsyncGenerator<TxLineSseEvent> {
+    this.stopRequested = false;
     yield* this._streamWithReconnect(() => this.client.streamScores());
   }
 
   async *streamOdds(): AsyncGenerator<TxLineSseEvent> {
+    this.stopRequested = false;
     yield* this._streamWithReconnect(() => this.client.streamOdds());
+  }
+
+  async stop(): Promise<void> {
+    this.stopRequested = true;
+    this._stopped = true;
+    if (this._heartbeatTimer) clearTimeout(this._heartbeatTimer);
+    await this.activeIterator?.return?.();
   }
 
   async getFixtures(competitionId?: number): Promise<FixtureRecord[]> {
@@ -74,11 +103,28 @@ export class TxLineClient extends EventEmitter {
   }
 
   async getScoresSnapshot(fixtureId: number): Promise<ScoresRecord[]> {
-    return this.client.getScoresSnapshot(fixtureId);
+    const records = await this.client.getScoresSnapshot(fixtureId);
+    return records.map((record) => normalizeScoresRecord(parseRawScoreEventPayload(record)));
   }
 
   async getScoresUpdates(fixtureId: number): Promise<ScoresRecord[]> {
-    return this.client.getScoresUpdates(fixtureId);
+    // The endpoint is documented as JSON, but some TxLINE responses are
+    // currently returned with the SSE `data:` framing used by the stream
+    // endpoint.  The SDK's JSON-only parser rejects those responses before
+    // they reach the reconnect replay path.
+    const url = `${this.txlineApiHost}/api/scores/updates/${fixtureId}`;
+    const response = await fetch(url, {
+      headers: {
+        "Content-Type": "application/json",
+        ...(this.txlineJwt ? { Authorization: `Bearer ${this.txlineJwt}` } : {}),
+        ...(this.txlineApiToken ? { "X-Api-Token": this.txlineApiToken } : {}),
+      },
+    });
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`TxODDS API ${response.status} on /scores/updates/${fixtureId}: ${body}`);
+    }
+    return parseScoresUpdatesBody(body);
   }
 
   async getOddsSnapshot(fixtureId: number): Promise<OddsRecord[]> {
@@ -99,14 +145,16 @@ export class TxLineClient extends EventEmitter {
   ): AsyncGenerator<TxLineSseEvent> {
     this._reconnectAttempts = 0;
 
-    while (true) {
+    while (!this.stopRequested) {
       this.emit("connect");
+      this.connectionId++;
 
       const sdkStream = streamFn();
       const iterator = sdkStream[Symbol.asyncIterator]();
+      this.activeIterator = iterator;
 
       try {
-        while (true) {
+        while (!this.stopRequested) {
           let result: IteratorResult<SseMessage>;
 
           try {
@@ -128,6 +176,7 @@ export class TxLineClient extends EventEmitter {
             id: msg.id,
             event: msg.event,
             data: msg.data,
+            connectionId: this.connectionId,
           };
 
           this.emit("event", event);
@@ -139,9 +188,11 @@ export class TxLineClient extends EventEmitter {
         this._stopped = true;
         if (this._heartbeatTimer) clearTimeout(this._heartbeatTimer);
         await iterator.return?.(undefined);
-        this._stopped = false;
+        if (this.activeIterator === iterator) this.activeIterator = undefined;
+        this._stopped = this.stopRequested;
       }
 
+      if (this.stopRequested) break;
       this.emit("disconnect");
 
       const delay = this._backoff();

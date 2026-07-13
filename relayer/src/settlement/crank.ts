@@ -1,12 +1,13 @@
 import { EventEmitter } from "events";
 import { PublicKey } from "@solana/web3.js";
 import { AnchorClient, SettleProofArgs } from "../clients/anchor-client";
-import { ProofGatherer } from "./proof-gatherer";
+import { ProofGatherer, ProofData, ProofNotReadyError } from "./proof-gatherer";
+import { MarketType } from "../domain/markets";
 import { TriggerAction } from "../market/triggers";
 
 export interface CrankStatus {
   fixtureId: number;
-  roundId: number;
+  marketSeq: number;
   action: string;
   status: "pending" | "sent" | "confirmed" | "failed";
   txSig?: string;
@@ -18,20 +19,24 @@ export interface CrankOptions {
   maxRetries?: number;
   retryDelayMs?: number;
   confirmCommitment?: string;
+  proofMaxAttempts?: number;
+  proofBackoffMs?: number[];
 }
 
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_RETRY_DELAY_MS = 1000;
+const DEFAULT_PROOF_MAX_ATTEMPTS = 4;
+const DEFAULT_PROOF_BACKOFF_MS = [0, 1000, 2000, 4000];
 
 function outcomeToWinner(outcome: string): number {
   switch (outcome) {
-    case "Home": return 1;
-    case "Away": return 2;
-    case "NoGoal": return 3;
-    case "Yes": return 1;
-    case "No": return 2;
+    case "Home": return 0;
+    case "Away": return 1;
+    case "NoGoal": return 2;
+    case "Yes": return 0;
+    case "No": return 1;
     case "Cancelled": return 0;
-    default: return 2;
+    default: throw new Error(`unknown market outcome ${outcome}`);
   }
 }
 
@@ -39,6 +44,8 @@ export class Crank extends EventEmitter {
   private statuses = new Map<string, CrankStatus>();
   private maxRetries: number;
   private retryDelayMs: number;
+  private proofMaxAttempts: number;
+  private proofBackoffMs: number[];
 
   constructor(
     private anchorClient: AnchorClient,
@@ -48,25 +55,27 @@ export class Crank extends EventEmitter {
     super();
     this.maxRetries = options?.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.retryDelayMs = options?.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+    this.proofMaxAttempts = options?.proofMaxAttempts ?? DEFAULT_PROOF_MAX_ATTEMPTS;
+    this.proofBackoffMs = options?.proofBackoffMs ?? DEFAULT_PROOF_BACKOFF_MS;
   }
 
-  private statusKey(fixtureId: number, roundId: number): string {
-    return `${fixtureId}:${roundId}`;
+  private statusKey(fixtureId: number, marketSeq: number): string {
+    return `${fixtureId}:${marketSeq}`;
   }
 
   private emitStatus(
     fixtureId: number,
-    roundId: number,
+    marketSeq: number,
     action: string,
     status: CrankStatus["status"],
     txSig?: string,
     error?: string,
   ): void {
-    const key = this.statusKey(fixtureId, roundId);
+    const key = this.statusKey(fixtureId, marketSeq);
     const prev = this.statuses.get(key);
     const entry: CrankStatus = {
       fixtureId,
-      roundId,
+      marketSeq,
       action,
       status,
       txSig: txSig ?? prev?.txSig,
@@ -77,28 +86,34 @@ export class Crank extends EventEmitter {
     this.emit("status", entry);
   }
 
-  async executeAction(action: TriggerAction): Promise<void> {
-    const { fixtureId, roundId } = action;
+  /**
+   * Execute one lifecycle transaction. Callers must observe rejection so that
+   * durable lifecycle state is advanced only after Solana confirms the step.
+   */
+  async executeAction(action: TriggerAction): Promise<string> {
+    const { fixtureId, marketSeq } = action;
     switch (action.type) {
-      case "open_round":
-        return this.executeOpenRound(fixtureId, roundId, action);
-      case "settle_onchain":
-        return this.executeSettleOnchain(fixtureId, roundId, action);
-      case "settle_offchain":
-        return this.executeSettleOffchain(fixtureId, roundId, action);
-      case "confirm_round":
-        return this.executeConfirmRound(fixtureId, roundId, action);
+      case "open_market":
+        return this.executeOpenMarket(fixtureId, marketSeq, action);
+      case "resolve_market_onchain":
+        return this.executeSettleOnchain(fixtureId, marketSeq, action);
+      case "resolve_market_offchain":
+        return this.executeSettleOffchain(fixtureId, marketSeq, action);
+      case "confirm_market":
+        return this.executeConfirmMarket(fixtureId, marketSeq, action);
     }
   }
 
-  async executeActions(actions: TriggerAction[]): Promise<void> {
+  async executeActions(actions: TriggerAction[]): Promise<string[]> {
+    const signatures: string[] = [];
     for (const action of actions) {
-      await this.executeAction(action);
+      signatures.push(await this.executeAction(action));
     }
+    return signatures;
   }
 
-  getStatus(fixtureId: number, roundId: number): CrankStatus | undefined {
-    return this.statuses.get(this.statusKey(fixtureId, roundId));
+  getStatus(fixtureId: number, marketSeq: number): CrankStatus | undefined {
+    return this.statuses.get(this.statusKey(fixtureId, marketSeq));
   }
 
   getPending(): CrankStatus[] {
@@ -124,52 +139,91 @@ export class Crank extends EventEmitter {
     throw lastError!;
   }
 
-  private async executeOpenRound(
+  private async gatherProofWithRetry(
     fixtureId: number,
-    roundId: number,
-    action: TriggerAction & { type: "open_round" },
-  ): Promise<void> {
-    const matchPda = new PublicKey(action.matchPda);
-    this.emitStatus(fixtureId, roundId, "open_round", "pending");
+    seq: number,
+    statKey: number,
+    period: number,
+  ): Promise<ProofData> {
+    let lastError: Error | undefined;
+    for (let attempt = 0; attempt < this.proofMaxAttempts; attempt++) {
+      const backoff = this.proofBackoffMs[attempt] ?? 0;
+      if (backoff > 0) {
+        await new Promise((r) => setTimeout(r, backoff));
+      }
+      try {
+        return await this.proofGatherer.gatherProof(fixtureId, seq, statKey, period);
+      } catch (err) {
+        if (err instanceof ProofNotReadyError && attempt < this.proofMaxAttempts - 1) {
+          lastError = err;
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastError ?? new Error("gatherProofWithRetry exhausted without error");
+  }
+
+  private async executeOpenMarket(
+    fixtureId: number,
+    marketSeq: number,
+    action: TriggerAction & { type: "open_market" },
+  ): Promise<string> {
+    this.emitStatus(fixtureId, marketSeq, "open_market", "pending");
 
     try {
       const txSig = await this.executeWithRetry(() =>
-        this.anchorClient.openRound(
-          roundId,
+        this.anchorClient.initMarket(
+          fixtureId,
           action.marketType,
-          action.lockSeconds,
+          marketSeq,
           action.deadlineSeconds,
-          matchPda,
+          action.params,
         ),
       );
-      this.emitStatus(fixtureId, roundId, "open_round", "confirmed", txSig);
+      this.emitStatus(fixtureId, marketSeq, "open_market", "confirmed", txSig);
+      return txSig;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.emitStatus(fixtureId, roundId, "open_round", "failed", undefined, msg);
+      this.emitStatus(fixtureId, marketSeq, "open_market", "failed", undefined, msg);
       this.emit("error", err instanceof Error ? err : new Error(String(err)), action);
+      throw err;
     }
   }
 
   private async executeSettleOnchain(
     fixtureId: number,
-    roundId: number,
-    action: TriggerAction & { type: "settle_onchain" },
-  ): Promise<void> {
-    const matchPda = new PublicKey(action.matchPda);
-    this.emitStatus(fixtureId, roundId, "settle_onchain", "pending");
+    marketSeq: number,
+    action: TriggerAction & { type: "resolve_market_onchain" },
+  ): Promise<string> {
+    const marketAddress = AnchorClient.deriveMarketPda(
+      BigInt(fixtureId),
+      AnchorClient.marketTypeIndex(action.marketType),
+      BigInt(marketSeq),
+      this.anchorClient.programId,
+    )[0].toBase58();
+    this.emitStatus(fixtureId, marketSeq, "settle_onchain", "pending");
 
     try {
       const keys = this.proofGatherer.getStatKeysForMarket(action.marketType);
-      if (keys.length === 0) return;
+      if (keys.length === 0) throw new Error(`market type ${action.marketType} has no on-chain proof mapping`);
 
-      const firstProof = await this.proofGatherer.gatherProof(
+      const marketParams = await this.anchorClient.getMarketParams(marketAddress);
+      const period = marketParams.period;
+
+      // The Anchor program always expects statA to be the first participant key.
+      // The event target is informational; selecting the away key as statA breaks
+      // the contract's expected_stat_keys validation.
+      const statKey = keys[0].statKey;
+
+      const firstProof = await this.gatherProofWithRetry(
         fixtureId,
         action.settlementSeq,
-        keys[0].statKey,
-        keys[0].period,
+        statKey,
+        period,
       );
 
-      const predicate = this.proofGatherer.buildPredicate(0);
+      const predicate = this.proofGatherer.buildPredicate(marketParams.baselineA);
 
       const proofArgs: SettleProofArgs = {
         ts: firstProof.ts,
@@ -208,8 +262,8 @@ export class Crank extends EventEmitter {
         },
       };
 
-      if (keys.length === 2) {
-        const secondProof = await this.proofGatherer.gatherProof(
+      if (keys.length === 2 && action.marketType !== MarketType.GoalInWindow && action.marketType !== MarketType.CornerInWindow && action.marketType !== MarketType.YellowCardInWindow && action.marketType !== MarketType.RedCardInMatch) {
+        const secondProof = await this.gatherProofWithRetry(
           fixtureId,
           action.settlementSeq,
           keys[1].statKey,
@@ -228,65 +282,79 @@ export class Crank extends EventEmitter {
             isRightSibling: n.is_right_sibling,
           })),
         };
-        proofArgs.op = "Add";
+
       }
 
       const txSig = await this.executeWithRetry(() =>
-        this.anchorClient.settleRound(roundId, matchPda, proofArgs),
+        this.anchorClient.resolveMarketWithProof(marketAddress, proofArgs),
       );
 
-      this.emitStatus(fixtureId, roundId, "settle_onchain", "confirmed", txSig);
+      this.emitStatus(fixtureId, marketSeq, "settle_onchain", "confirmed", txSig);
+      return txSig;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.emitStatus(fixtureId, roundId, "settle_onchain", "failed", undefined, msg);
+      this.emitStatus(fixtureId, marketSeq, "settle_onchain", "failed", undefined, msg);
       this.emit("error", err instanceof Error ? err : new Error(String(err)), action);
+      throw err;
     }
   }
 
   private async executeSettleOffchain(
     fixtureId: number,
-    roundId: number,
-    action: TriggerAction & { type: "settle_offchain" },
-  ): Promise<void> {
-    const matchPda = new PublicKey(action.matchPda);
-    this.emitStatus(fixtureId, roundId, "settle_offchain", "pending");
+    marketSeq: number,
+    action: TriggerAction & { type: "resolve_market_offchain" },
+  ): Promise<string> {
+    const marketAddress = AnchorClient.deriveMarketPda(
+      BigInt(fixtureId),
+      AnchorClient.marketTypeIndex(action.marketType),
+      BigInt(marketSeq),
+      this.anchorClient.programId,
+    )[0].toBase58();
+    this.emitStatus(fixtureId, marketSeq, "settle_offchain", "pending");
 
     try {
       const txSig = await this.executeWithRetry(() =>
-        this.anchorClient.settleOffchainRound(
-          roundId,
-          matchPda,
-          action.outcome,
+        this.anchorClient.resolveMarketOffchain(
+          marketAddress,
           outcomeToWinner(action.outcome),
         ),
       );
 
-      this.emitStatus(fixtureId, roundId, "settle_offchain", "confirmed", txSig);
+      this.emitStatus(fixtureId, marketSeq, "settle_offchain", "confirmed", txSig);
+      return txSig;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.emitStatus(fixtureId, roundId, "settle_offchain", "failed", undefined, msg);
+      this.emitStatus(fixtureId, marketSeq, "settle_offchain", "failed", undefined, msg);
       this.emit("error", err instanceof Error ? err : new Error(String(err)), action);
+      throw err;
     }
   }
 
-  private async executeConfirmRound(
+  private async executeConfirmMarket(
     fixtureId: number,
-    roundId: number,
-    action: TriggerAction & { type: "confirm_round" },
-  ): Promise<void> {
-    const matchPda = new PublicKey(action.matchPda);
-    this.emitStatus(fixtureId, roundId, "confirm_round", "pending");
+    marketSeq: number,
+    action: TriggerAction & { type: "confirm_market" },
+  ): Promise<string> {
+    const marketAddress = AnchorClient.deriveMarketPda(
+      BigInt(fixtureId),
+      AnchorClient.marketTypeIndex(action.marketType),
+      BigInt(marketSeq),
+      this.anchorClient.programId,
+    )[0].toBase58();
+    this.emitStatus(fixtureId, marketSeq, "confirm_market", "pending");
 
     try {
       const txSig = await this.executeWithRetry(() =>
-        this.anchorClient.confirmRound(roundId, matchPda),
+        this.anchorClient.confirmMarket(marketAddress),
       );
 
-      this.emitStatus(fixtureId, roundId, "confirm_round", "confirmed", txSig);
+      this.emitStatus(fixtureId, marketSeq, "confirm_market", "confirmed", txSig);
+      return txSig;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.emitStatus(fixtureId, roundId, "confirm_round", "failed", undefined, msg);
+      this.emitStatus(fixtureId, marketSeq, "confirm_market", "failed", undefined, msg);
       this.emit("error", err instanceof Error ? err : new Error(String(err)), action);
+      throw err;
     }
   }
 }

@@ -9,244 +9,228 @@ depends_on:
 related_to:
   - program-build
   - integration-data-flow
-tags: [instructions, CPI, settlement, accounts]
+tags: [instructions, CPI, settlement, clob, market]
 ---
 
-# KickTick — On-Chain Instructions (Phase 1)
+# KickTick — On-Chain Instructions
 
-> 10 instructions across `kicktick/programs/kicktick/src/instructions/`. Pure SOL, no SPL tokens. Anchor program on devnet.
+The public instruction names below are the Anchor/IDL API. The relayer is authorized through `Config` for
+CLOB settlement and off-chain resolution. Users sign their own collateral and
+claim operations.
 
----
+## Configuration and fixture setup
 
-## 1. `init_config`
+### `init_config`
 
-**Purpose:** Bootstrap global Config PDA (one-time admin setup).
+Creates the one-per-program Config PDA. The signer becomes `admin` and is also
+the initial `relayer`. The instruction derives the TxOracle daily scores roots
+PDA and stores the configured oracle program ID.
 
-**Rust signature:** `pub fn init_config(ctx: Context<InitConfig>) -> Result<()>`
+### `init_match`
 
-**Accounts** (`InitConfig`):
-| Account | Signer? | Mut? | Details |
-|---------|---------|------|---------|
-| `admin` | ✅ | ✅ | Future KickTick admin |
-| `config` | — | ✅ | `Config` PDA — seeds: `["config"]` |
+Creates a `Match_` account from a positive fixture ID and home/away team names.
+The signer must be the Config admin. It also verifies and creates the system-
+owned match vault PDA.
 
-**State changes:**
-- `config.admin = admin.key()`
-- `config.txoracle_program_id = TXORACLE_PROGRAM_ID`
-- `config.daily_scores_merkle_roots = ...`
-- `config.finality_delay = 60`
-- `config.min_liquidity = 0.01 SOL`
-- `config.bump`
+Arguments:
 
----
-
-## 2. `init_match`
-
-**Purpose:** Create match + vault PDA for a fixture.
-
-**Rust signature:** `pub fn init_match(ctx: Context<InitMatch>, fixture_id: i64, home_team: String, away_team: String) -> Result<()>`
-
-**Accounts** (`InitMatch`):
-| Account | Signer? | Mut? | Details |
-|---------|---------|------|---------|
-| `creator` | ✅ | ✅ | Admin signer |
-| `config` | — | ✅ | Config PDA (authorizes admin) |
-| `match_pda` | — | ✅ | `Match_` PDA — seeds: `["match", fixture_id LE]` |
-| `match_vault` | — | ✅ | System-owned PDA — seeds: `["match_vault", match_pda]` |
-| `system_program` | — | — | For vault account creation |
-
-**Validation:**
-- `config.admin == creator`
-- `fixture_id > 0`
-- `home_team.len() <= 64`, `away_team.len() <= 64`
-
-**State changes:**
-- Match status = Pending, round_counter = 0, total_deposited = 0
-- Creates vault system account via CPI if lamports == 0
-- Stores `vault_bump`, `vault_authority_bump`
-
----
-
-## 3. `open_round`
-
-**Purpose:** Open a new market/round on a match.
-
-**Rust signature:** `pub fn open_round(ctx: Context<OpenRound>, round_id: u64, market_type: MarketType, lock_seconds: i64, deadline_seconds: i64) -> Result<()>`
-
-**Accounts** (`OpenRound`):
-| Account | Signer? | Mut? | Details |
-|---------|---------|------|---------|
-| `authority` | ✅ | — | Match authority |
-| `match_pda` | — | ✅ | Match PDA |
-| `round` | — | ✅ | `Round` PDA — seeds: `["round", match_pda, round_id LE]` |
-
-**Validation:**
-- `15 <= lock_seconds <= MAX_MARKET_DURATION`
-- `deadline_seconds <= MAX_MARKET_DURATION`
-
-**State changes:**
-- `round.status = Open`
-- `round.expires_at = now + deadline_seconds`
-- `round.settlement_model` set from market_type (PenaltyShot/VARCheck = OffChain; else OnChain)
-- `match_pda.round_counter++`
-
----
-
-## 4. `place_bet`
-
-**Purpose:** Bet SOL on a round side (YES/NO/ABSTAIN).
-
-**Rust signature:** `pub fn place_bet(ctx: Context<PlaceBet>, fixture_id: i64, round_id: u64, side: u8, amount: u64) -> Result<()>`
-
-**Accounts** (`PlaceBet`):
-| Account | Signer? | Mut? | Details |
-|---------|---------|------|---------|
-| `bettor` | ✅ | ✅ | User placing bet |
-| `match_pda` | — | ✅ | Match PDA |
-| `match_vault` | — | ✅ | System-owned vault PDA |
-| `round` | — | ✅ | Round PDA |
-| `position` | — | ✅ | `Position` PDA — seeds: `["position", fixture_id, round_id, bettor]` |
-| `system_program` | — | — | SOL transfer |
-
-**Validation:**
-- `amount > 0`
-- `round.status == Open`
-- `now < round.expires_at`
-- `side <= 2` (0=YES, 1=NO, 2=ABSTAIN)
-
-**CPI call:** `system_program::transfer(bettor -> match_vault)`
-
-**State changes:**
-- `match_pda.total_deposited += amount`
-- `round.total_yes/no/abstain` += amount per side
-- `position.amount += amount`, `position.side = side`, `position.claimed = false`
-
----
-
-## 5. `settle_round` (on-chain)
-
-**Purpose:** Settle via CPI to TxOracle `validate_stat`. For binary event markets (YellowCardInWindow, etc.).
-
-**Rust signature:** `pub fn settle_round(ctx: Context<SettleRound>) -> Result<()>`
-
-**Accounts** (`SettleRound`): match_pda, round, txoracle_program, proof accounts, match_vault (for rent exemption).
-
-**State changes:**
-- Sets `round.outcome`, `round.winner`, `round.status = ResolvedPending`
-
----
-
-## 6. `settle_offchain_round`
-
-**Purpose:** Relayer sets outcome directly for off-chain markets (PenaltyShot, VARCheck).
-
-**Rust signature:** `pub fn settle_offchain_round(ctx: Context<SettleOffchainRound>, outcome: RoundOutcome, winner: u8) -> Result<()>`
-
-**Accounts** (`SettleOffchainRound`): caller (authority), match_pda, round.
-
-**State changes:**
-- Sets `round.outcome`, `round.winner`, `round.status = ResolvedPending`
-
----
-
-## 7. `confirm_round`
-
-**Purpose:** Finalize settlement after `FINALITY_DELAY_SECONDS` (60s).
-
-**Rust signature:** `pub fn confirm_round(ctx: Context<ConfirmRound>) -> Result<()>`
-
-**Validation:**
-- `round.status == ResolvedPending`
-- `now >= round.settle_at + FINALITY_DELAY_SECONDS`
-
-**State changes:**
-- `round.status = Settled`, `round.claimed = true`
-
----
-
-## 8. `claim_winnings` / `refund_bet`
-
-**Purpose:** Claim pro-rata payout for winning position, or refund if round cancelled/voided.
-
-**Rust signature:** `pub fn claim_winnings(ctx: Context<ClaimWinnings>, fixture_id: i64, round_id: u64) -> Result<()>`
-
-**Accounts** (`ClaimWinnings`):
-| Account | Signer? | Mut? | Details |
-|---------|---------|------|---------|
-| `winner` | ✅ | ✅ | Winner / bettor |
-| `match_pda` | — | ✅ | Match PDA |
-| `round` | — | ✅ | Round PDA |
-| `position` | — | ✅ | Must be `position.owner == winner` |
-| `match_vault` | — | ✅ | Vault PDA (payer) |
-| `system_program` | — | — | SOL transfer |
-
-**Payout formula (winners):**
-```
-total_pool = total_yes + total_no + total_abstain
-winning_pool = total_yes if winner==1 else total_no if winner==2 else total_abstain
-payout = (position.amount * total_pool) / winning_pool
+```text
+fixture_id: i64
+home_team: String   // max 64 bytes
+away_team: String   // max 64 bytes
 ```
 
-- If `round.winner == Some(0)` or `round.outcome == Cancelled`: full `position.amount` refunded.
+### `set_relayer`
 
-**CPI call:** `system_program::transfer(match_vault -> winner)` with PDA signer `["match_vault", match_key, vault_bump]`
+Admin-only rotation of the relayer authority stored in Config. The new key
+cannot be the default public key.
 
-**State changes:** `position.claimed = true`
+## User collateral
 
----
+### `init_user`
 
-## 9. `cancel_round`
+Creates the user collateral bookkeeping account and its SPL token vault.
 
-**Purpose:** Void an open round (admin/authority only).
+### `deposit`
 
-**Rust signature:** `pub fn cancel_round(ctx: Context<CancelRound>) -> Result<()>`
+Transfers configured USDC from the user's token account to the user vault and increments
+`UserAccount.available_balance`. The amount must be positive.
 
-**State changes:**
-- `round.status = Cancelled`, `round.outcome = Cancelled`
+### `withdraw`
 
----
+Transfers available USDC from the user vault back to the user's token account. It
+rejects zero amounts and withdrawals larger than the available balance.
 
-## 10. `challenge_equivocation`
+### `split`
 
-**Purpose:** Challenge a prior settlement if equivocation detected.
+Binary-only complete-set creation while the market is Open. It moves an exact
+USDC base-unit amount from the user's available collateral into MarketVault and
+credits the same amount of YES shares and NO shares to the user's Position.
 
-**Rust signature:** `pub fn challenge_equivocation(ctx: Context<ChallengeEquivocation>) -> Result<()>`
+### `merge`
 
-**State changes:**
-- `round.status = Voided`, `round.winner = Some(0)`
+Binary-only inverse of `split` while the market is Open. It burns equal,
+unlocked YES and NO shares and returns the same number of USDC base units from
+MarketVault to the user's available collateral.
 
----
+## Order lifecycle
 
-## Sponsor Instructions
+### `create_order`
 
-### `fund_sponsor`
-**Purpose:** Deposit SOL into global `SponsorVault` (PDA `["sponsor_vault"]`). Also transfers to `match_vault`.
+Creates `OrderAccount` at `['order', owner, nonce]` for a binary Open market.
+The owner supplies side, outcome index, price, quantity, nonce, and expiry. The
+expiry must be in the future and no later than the market deadline; price must
+be 100..=9,900 bps on a 100-bps tick, and quantity must be at least 100 base
+units.
 
-**Rust signature:** `pub fn fund_sponsor(ctx: Context<FundSponsor>, amount: u64) -> Result<()>`
+A BUY moves `ceil(quantity × price_bps / 10_000)` from available balance into
+the exact `reserved_collateral` stored on the order. A SELL locks the requested
+outcome shares in the owner's Position. The Position is initialized when
+needed, and the market's open-position count is incremented only for a new
+Position.
 
-### `sponsor_round`
-**Purpose:** Allocate sponsor liquidity to a specific round.
+### `cancel_order`
 
-**Rust signature:** `pub fn sponsor_round(ctx: Context<SponsorRound>, amount: u64) -> Result<()>`
+Owner-only cancellation for an Open or Partial order. It returns the exact
+remaining BUY reserve to available balance or unlocks the remaining SELL
+shares, marks the order Cancelled, and closes the Order PDA to the owner.
 
-- Deducts from `sponsor_vault.total_balance`, increments `allocated`.
-- Increments `match_pda.total_sponsored`.
+### `expire_order`
 
----
+Relayer-only cleanup after `order.expires_at`. It releases remaining reserves
+or locked shares, marks the order Expired, and closes the Order PDA to the
+relayer. The durable relayer cleanup queue invokes this instruction; local
+order state must not become terminal before chain confirmation.
 
-## Summary
+### `cancel_order_after_lock`
 
-| Instruction | Authority | SOL Transfer | PDA Created |
-|-------------|-----------|--------------|-------------|
-| `init_config` | First admin | — | Config |
-| `init_match` | Admin | — | Match_, match_vault (system) |
-| `open_round` | Match authority | — | Round |
-| `place_bet` | Bettor | bettor → match_vault | Position (init_if_needed) |
-| `settle_round` | Caller | — | — |
-| `settle_offchain_round` | Authority | — | — |
-| `confirm_round` | Anyone | — | — |
-| `claim_winnings` | Winner | match_vault → winner | — |
-| `cancel_round` | Authority | — | — |
-| `challenge_equivocation` | Anyone | — | — |
-| `fund_sponsor` | Sponsor | sponsor → match_vault | SponsorVault (init_if_needed) |
-| `sponsor_round` | Sponsor | — | — |
+Relayer-only cleanup once the market is Locked, ResolvedPending, Resolved, or
+Voided. It releases the same remaining resources as owner cancellation and
+closes the Order PDA to the original owner.
+
+## Market lifecycle
+
+### `init_market`
+
+Creates an Open Market and its SPL token MarketVault. The signer must be the
+Config admin.
+
+Arguments:
+
+```text
+fixture_id: i64
+market_type: MarketType
+market_seq: u64
+params: MarketParams
+deadline_seconds: i64  // 15..=300
+```
+
+`MarketParams` captures participant, period, and baseline values used later by
+oracle proof settlement. Outcome count is derived from the market type: binary
+markets have two outcomes and side markets have three.
+
+### `lock_market`
+
+Moves an `Open` market to `Locked`, which rejects further fills. The intended
+trigger is event-driven: when an SSE event makes the outcome determinable (for
+example, a goal for a next-goal market), the relayer locks immediately before
+resolution. If no determining event occurs, the market can be locked after
+`expires_at`; after expiry the instruction is permissionless. The instruction
+does not implement a fixed 15-second pre-deadline lock window.
+
+### `resolve_market_with_proof`
+
+Resolves an oracle-backed market through CPI to TxOracle `validate_stat`. The
+caller supplies the proof accounts and `ValidateStatArgs`. The instruction
+checks the market's captured oracle context and moves the market to
+`ResolvedPending` when the predicate succeeds.
+
+### `resolve_market_offchain`
+
+Relayer-only resolution for `PenaltyShot` and `VARCheck`. It accepts a zero-
+based winner outcome index and moves the market to `ResolvedPending`.
+
+### `confirm_market`
+
+Finalizes a `ResolvedPending` market as `Resolved`. The current Config
+`finality_delay` is zero, so confirmation is immediate and is not delayed by
+the program.
+
+### `void_market`
+
+Admin-only transition to `Voided`. The market's `void_payout_bps` values define
+the proportional payout for all held shares.
+
+## CLOB settlement
+
+The relayer matches signed orders off-chain and submits the resulting fills on
+chain. The program validates prices, quantities, user balances, position
+ownership, and monotonically increasing `fill_sequence` values.
+
+### `settle_complete_set`
+
+Creates a binary YES/NO complete set and debits the participants' stored BUY
+reserves at the supplied outcome prices. The price vector must sum to the price
+scale. Integer remainder is assigned deterministically to an order with enough
+remaining reserve, so the MarketVault receives exactly the share quantity.
+
+Only binary markets are accepted. Complementary BUY orders may mint a complete
+set automatically; ternary complete-set settlement is unsupported.
+
+The typed context contains `relayer`, `config`, `market`, `market_vault`,
+`collateral_mint`, and `token_program`. For each outcome, sorted by outcome
+index, the relayer supplies four writable remaining accounts in this order:
+`user_account`, `user_vault`, `order`, `position`.
+
+### `settle_share_trade`
+
+Transfers an outcome's shares from seller to buyer and transfers the buyer's
+USDC payment to the seller's available balance. The seller must hold enough
+unlocked shares and the fill sequence must be the next accepted sequence.
+The buyer's stored reserve is consumed directly and any final remainder is
+released when the order becomes fully filled.
+
+## Redemption and cleanup
+
+### `claim`
+
+User-only payout operation. For a Resolved market it credits the user's UserVault
+with the winning shares. For a Voided market it applies `void_payout_bps` to all
+shares. The payout reduces `Market.collateral`; the position is marked claimed
+and then closed. A `ResolvedPending` market cannot be claimed.
+
+### `cleanup_position`
+
+Relayer-authorized cleanup for a resolved losing position with no winning
+shares. It closes the Position account and decrements `open_positions`.
+
+### `close_market_vault`
+
+Admin-only final cleanup after the market is terminal and positions have been
+handled. It closes the MarketVault to the selected recipient.
+
+## Public instruction summary
+
+| Instruction | Authority | Main effect |
+|---|---|---|
+| `init_config` | First admin | Creates Config |
+| `init_match` | Config admin | Creates Match_ and match vault |
+| `set_relayer` | Config admin | Rotates relayer |
+| `init_user` | User | Creates collateral accounts |
+| `deposit` / `withdraw` | User | Moves available USDC |
+| `split` / `merge` | User | Converts USDC to/from a binary complete set |
+| `create_order` | User | Reserves BUY collateral or SELL shares |
+| `cancel_order` | User | Releases and closes an active order |
+| `expire_order` | Config relayer | Releases an expired order and closes it to relayer |
+| `cancel_order_after_lock` | Config relayer | Releases a post-lock order and closes it to owner |
+| `init_market` | Config admin | Creates Open Market and vault |
+| `lock_market` | Authority | Freezes market |
+| `resolve_market_with_proof` | Resolver | CPI oracle resolution |
+| `resolve_market_offchain` | Config relayer | Trusted off-chain resolution |
+| `confirm_market` | Caller | Finalizes resolution |
+| `void_market` | Config admin | Voids market |
+| `settle_complete_set` | Config relayer | Creates binary complete sets |
+| `settle_share_trade` | Config relayer | Transfers shares between users |
+| `claim` | User | Pays out and closes position |
+| `cleanup_position` | Config relayer | Closes losing position |
+| `close_market_vault` | Config admin | Closes terminal market vault |

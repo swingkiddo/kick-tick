@@ -1,97 +1,55 @@
 ---
 id: relayer-readme
 type: overview
-title: "Relayer Overview"
+title: "Relayer CLOB Service"
 service: relayer
-depends_on:
-  - overview-architecture
-related_to:
-  - relayer-architecture
-  - relayer-streams
-  - relayer-triggers
-  - relayer-settlement
-  - relayer-api
-  - relayer-build
-  - program-readme
-  - integration-data-flow
-tags: [relayer, overview, crank]
+depends_on: [clob-architecture]
+tags: [relayer, clob, sqlite, websocket]
+status: active
 ---
 
-# Relayer Overview
+# Relayer CLOB Service
 
-## Purpose
+The relayer is a durable single-writer CLOB service. It verifies wallet-signed orders, persists orders/fills/nonces/markets in SQLite, matches books with price-time priority, serializes settlement by market `fillSequence`, and broadcasts market/orderbook/order/fill updates over WebSocket.
 
-Off-chain crank for KickTick. No database, no REST API, no user sessions.
+It also runs TxLINE market lifecycle handling: open market, keep intake open
+while the outcome is uncertain, freeze intake when an event determines the
+outcome (or at deadline), drain matched fills, lock, resolve, confirm, and
+retain enough state to recover safely after a restart. SQLite persistence is
+required; the relayer is not an in-memory-only crank.
 
-Responsibilities:
-- **SSE consumer** — parses live match actions from TxLINE (goal, corner, card, VAR, status)
-- **Market trigger rules** — opens/closes rounds based on match events
-- **Proof gatherer** — fetches Merkle proofs from TxLINE REST for CPI settlement
-- **Crank** — builds and sends Solana transactions to devnet
-- **WebSocket** — pushes round statuses to frontend
+Use `CLOB_DB_PATH` to select the database location. `./scripts/run.sh relayer` persists the default database under `relayer/data/`. See [the WebSocket API](./API.md), [settlement and recovery](./SETTLEMENT.md), and [the architecture](./ARCHITECTURE.md) for the wire protocol, backup/recovery procedure, and trusted-relayer model.
 
-## Data Flow
+The current CLOB intake and settlement path is binary-only. It decodes the
+reserve-aware 118-byte Order PDA layout, reports ceil-based BUY reserves, and
+submits complementary complete-set orders in YES/NO outcome order.
 
-```
-TxLINE SSE scores stream
-  → txline-client (with reconnect)
-    → event-parser (raw SSE → typed FootballEvent)
-      → fixture-watcher (match state: scores, status, phase)
-        → market-trigger (rules engine: event + cron)
-          → proof-gatherer (GET /stat-validation)
-            → crank (build tx → sign → send to devnet)
-              → ws-server (push status to frontend)
-```
+The current runtime always starts the full recovery, TxLINE authentication,
+fixture ingestion, SSE, lifecycle, cleanup, and scheduler path. `TEST_MODE=true`
+adds the synthetic development control plane without disabling those services.
+`NODE_ENV=development` also enables that control plane. `CLOB_ONLY_MODE` is
+retained only as an unused compatibility setting and is not consulted by the
+current runtime.
 
-## Key Concepts
+The test control plane accepts commands without a test-admin signature when
+`TEST_AUTH_REQUIRED=false`, which is the local development default. Set
+`TEST_AUTH_REQUIRED=true` before exposing a development relayer beyond a
+trusted local environment; the control plane must never be enabled in
+production.
 
-- **Event-driven:** markets open/close in response to live match events
-- **Cron windows:** time-window markets fire on interval (GoalInWindow every 5min)
-- **No database:** all state in memory + on-chain Solana accounts
-- **Auto-reconnect:** exponential backoff on SSE disconnects (1s–30s)
+## Operational status
 
-## Module Structure
+The current implementation is a devnet/MVP relayer. It supports the complete event-to-settlement path, durable SQLite lifecycle state, reconnect replay, CLOB matching, and match-scoped WebSocket broadcasts.
 
-```
-src/
-├── config.ts               env config loader
-├── index.ts                main loop wiring
-├── clients/                external integrations
-│   ├── txline-auth.ts      JWT + API token activation
-│   ├── txline-client.ts    SSE scores/odds stream
-│   └── anchor-client.ts    Solana Anchor tx builder
-├── market/                 event processing + rules
-│   ├── event-parser.ts     raw SSE → typed FootballEvent
-│   ├── fixture-watcher.ts  match state tracking
-│   └── triggers.ts         market trigger rules engine
-├── settlement/             proof + transactions
-│   ├── proof-gatherer.ts   Merkle proof fetcher
-│   └── crank.ts            tx builder + retry
-├── api/
-│   └── ws-server.ts        WebSocket for frontend
-└── scripts/                one-off utilities
-    ├── cpi-spike.ts        CPI validate_stat feasibility test
-    └── verify-tokens.ts    TxL/USDT mint verification
-```
+The following hardening work remains before treating it as production-safe:
 
-## Dependencies
+- independently re-read UserAccount and Position state beyond the confirmed
+  `create_order` transaction and validated Order PDA when additional pre-trade
+  policy checks are introduced;
+- reconcile ambiguous Solana transactions using signature status and on-chain `fillSequence` before retrying or releasing reservations;
+- retry failed `open_market` actions when the on-chain account was never created;
+- persist and validate the exact upstream proof sequence for timeout/reconnect settlement;
+- make test reset wait for in-flight asynchronous actions.
 
-| Package | Purpose |
-|---------|---------|
-| `@swingkiddo/txodds-client` | TxLINE API wrapper (auth, SSE, proof) |
-| `@solana/web3.js` | Solana RPC interaction |
-| `@anchor-lang/core` | Anchor tx building |
-| `ws` | WebSocket server |
-| `dotenv` | Environment config |
-
-## Related Docs
-
-| Doc | Content |
-|-----|---------|
-| `relayer/ARCHITECTURE.md` | Module dependency graph, startup sequence, event pipeline |
-| `relayer/STREAMS.md` | SSE connectivity, auth, fixture loading, reconnect |
-| `relayer/TRIGGERS.md` | Market trigger rules — event, cron, shootout, timeout |
-| `relayer/SETTLEMENT.md` | Proof gathering, crank, retry policy |
-| `relayer/API.md` | WebSocket protocol — messages, subscriptions |
-| `relayer/BUILD.md` | Build, run, scripts |
-| `integration/ENVIRONMENT.md` | Env vars, program IDs, endpoints |
+These reliability items should be implemented incrementally after the current
+devnet/UI smoke flow is verified.

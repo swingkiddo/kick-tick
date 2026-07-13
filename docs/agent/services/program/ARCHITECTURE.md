@@ -8,37 +8,47 @@ depends_on:
 related_to:
   - program-instructions
   - program-constants
-tags: [architecture, PDA, state, seeds]
+tags: [architecture, PDA, state, seeds, clob]
 ---
 
 # On-Chain Account Model
+
+The Anchor program is the authoritative ledger for user collateral, market
+state, positions, CLOB fills, and settlement. Orders are matched off-chain by
+the relayer, but every accepted fill is applied through a relayer-authorized
+program instruction.
 
 ## Config PDA
 
 **Seeds:** `["config"]`
 
-```
-Config PDA
+```text
+Config
 ├── admin: Pubkey
+├── relayer: Pubkey
 ├── txoracle_program_id: Pubkey
 ├── daily_scores_merkle_roots: Pubkey
 ├── finality_delay: i64
 ├── min_liquidity: u64
+├── collateral_mint: Pubkey
+├── collateral_decimals: u8
+├── collateral_token_program: Pubkey
 └── bump: u8
 ```
 
-One per program. Initialized via `init_config`. Stores admin key, oracle program reference, and global settings.
+`finality_delay` is retained for compatibility with the Config PDA already
+initialized on devnet. The current initialization sets it to `0`. Collateral
+configuration is immutable after initialization and is used by every token
+vault constraint.
 
----
-
-## Match_ PDA
+## Match PDA
 
 **Seeds:** `["match", fixture_id (i64 LE)]`
 
-```
-Match_ PDA
+```text
+Match_
 ├── fixture_id: i64
-├── status: MatchStatus (Pending/Live/Finished/Cancelled)
+├── status: Pending | Live | Finished | Cancelled
 ├── home_team: String
 ├── away_team: String
 ├── competition_id: i32
@@ -46,88 +56,127 @@ Match_ PDA
 ├── round_counter: u64
 ├── total_deposited: u64
 ├── total_sponsored: u64
-└── created_at: i64
-```
-
-One per fixture. Tracks match lifecycle and aggregate totals.
-
----
-
-## Round PDA
-
-**Seeds:** `["round", match_pubkey, round_id (u64 LE)]`
-
-```
-Round PDA
-├── match_pda: Pubkey
-├── round_id: u64
-├── market_type: MarketType
-├── params: RoundParams (lock_seconds, deadline_seconds)
-├── settlement_model: OnChain/OffChain
-├── status: RoundStatus (Open/Locked/ResolvedPending/Settled/Voided/Cancelled)
-├── outcome: RoundOutcome
-├── total_yes: u64
-├── total_no: u64
-├── total_abstain: u64
-├── expires_at: i64
-├── settle_at: i64
-├── winner: Option<u8> (1=YES, 2=NO, 3=abstain, 0=void)
-└── claimed: bool
-```
-
-One per market round per match. Core state machine for betting lifecycle.
-
----
-
-## Position PDA
-
-**Seeds:** `["position", fixture_id (i64 LE), round_id (u64 LE), owner]`
-
-```
-Position PDA
-├── owner: Pubkey
-├── fixture_id: i64
-├── round_id: u64
-├── side: u8 (0=YES, 1=NO, 2=abstain)
-├── amount: u64
-└── claimed: bool
-```
-
-One per bettor per round. Tracks individual bet and claim status.
-
----
-
-## SponsorVault PDA
-
-**Seeds:** `["sponsor_vault"]`
-
-```
-SponsorVault PDA
-├── total_balance: u64
-├── allocated: u64
+├── created_at: i64
 └── bump: u8
 ```
 
-Global sponsor liquidity pool. One per program.
+The `round_counter` field is retained in the account layout for compatibility;
+current market identity is determined by `market_seq` in the Market PDA.
 
----
+## User collateral accounts
 
-## MatchVault
+```text
+UserAccount  ["user", owner]
+├── owner: Pubkey
+├── available_balance: u64
+├── reserved_balance: u64
+├── vault_bump: u8
+└── bump: u8
 
-**Seeds:** `["match_vault", match_pubkey]`
-**Type:** System-owned account (no data)
+UserVault    ["user_vault", owner]
+└── SPL token account (configured collateral mint; authority = UserAccount)
+```
 
-Holds lamports for match betting pool. No structured data — pure SOL custody.
+`deposit` moves configured USDC into the user vault and credits `available_balance`.
+`withdraw` moves available USDC back to the user's token account. CLOB settlement consumes or
+credits these balances through the configured relayer.
 
----
+## Market PDA
 
-## Account Summary Table
+**Seeds:** `["market", fixture_id (i64 LE), market_type (u8), market_seq (u64 LE)]`
 
-| PDA | Seeds | Type | Purpose |
-|---------|-------|------|---------|
-| Config | `["config"]` | Anchor | Admin, oracle program id, settings |
-| Match_ | `["match", fixture_id]` | Anchor | Match lifecycle, vault_bump |
-| Round | `["round", match_pubkey, round_id]` | Anchor | Market round state |
-| Position | `["position", fixture_id, round_id, owner]` | Anchor | User position per round |
-| SponsorVault | `["sponsor_vault"]` | Anchor | Global sponsor liquidity |
-| MatchVault | `["match_vault", match_pubkey]` | System (no data) | SOL pool, holds lamports |
+```text
+Market
+├── fixture_id: i64
+├── market_type: MarketType
+├── market_seq: u64
+├── params: MarketParams
+├── outcome_count: u8
+├── status: Open | Locked | ResolvedPending | Resolved | Voided
+├── winner: Option<u8>
+├── expires_at: i64
+├── resolved_at: i64
+├── void_payout_bps: [u16; 3]
+├── collateral: u64
+├── total_volume: u64
+├── fill_sequence: u64
+├── open_positions: u64
+├── vault_bump: u8
+└── bump: u8
+```
+
+`MarketParams` captures the immutable oracle context at creation:
+`participant`, `period`, `baseline_a`, and `baseline_b`.
+
+## Market vault
+
+**Seeds:** `["market_vault", market_pubkey]`
+
+`MarketVault` is an SPL token account holding market collateral, complete-set
+funds, and payout funds. Its authority is the Market PDA.
+
+## Position PDA
+
+**Seeds:** `["position", market_pubkey, owner]`
+
+```text
+Position
+├── owner: Pubkey
+├── market: Pubkey
+├── shares: [u64; 3]
+├── locked_shares: [u64; 3]
+├── claimed: bool
+└── bump: u8
+```
+
+One Position exists per wallet and market. The position stores outcome shares,
+not a direct YES/NO collateral amount.
+
+## Order PDA
+
+**Seeds:** `["order", owner, nonce (u64 LE)]`
+
+```text
+OrderAccount
+├── owner: Pubkey
+├── market: Pubkey
+├── side: Buy | Sell
+├── outcome_index: u8
+├── price_bps: u16
+├── quantity: u64
+├── remaining_quantity: u64
+├── reserved_collateral: u64
+├── nonce: u64
+├── expires_at: i64
+├── status: Open | Partial | Filled | Cancelled | Expired
+└── bump: u8
+```
+
+BUY orders reserve `ceil(quantity × price_bps / 10_000)` USDC base units.
+`reserved_collateral` is consumed exactly as fills settle and any remainder is
+released on a full fill, cancellation, or expiry. SELL orders reserve shares in
+`Position.locked_shares`; locked shares cannot be transferred or merged.
+
+The owner creates and may cancel an Order PDA. The configured relayer may
+expire it after `expires_at` or cancel it after the market leaves `Open`.
+Cancellation and expiry release the exact remaining BUY reserve or SELL locked
+shares before the Order PDA is closed. Owner cancellation and post-lock cleanup
+return account rent to the owner; relayer expiry closes the account to the
+relayer.
+
+The addition of `reserved_collateral` expanded the serialized account to 118
+bytes including the Anchor discriminator. This is a breaking account-layout
+change: deployments require fresh Order PDA state.
+
+## Account summary
+
+| Account | Seeds | Type | Purpose |
+|---|---|---|---|
+| Config | `config` | Anchor account | Admin, relayer, oracle and global settings |
+| Match_ | `match`, fixture ID | Anchor account | Fixture metadata and legacy aggregate fields |
+| UserAccount | `user`, owner | Anchor account | Available and reserved user collateral |
+| UserVault | `user_vault`, owner | SPL token account | User USDC custody |
+| Market | `market`, fixture ID, type, sequence | Anchor account | CLOB market lifecycle and fill accounting |
+| MarketVault | `market_vault`, market | SPL token account | Market collateral and payouts |
+| Position | `position`, market, owner | Anchor account | Outcome shares and claim state |
+| OrderAccount | `order`, owner, nonce | Anchor account | Signed order terms and exact remaining reserve |

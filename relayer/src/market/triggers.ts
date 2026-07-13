@@ -1,21 +1,21 @@
 import { EventEmitter } from "events";
+import { MarketType, type MarketCommand, type MarketOpenParams } from "../domain/markets";
 import {
-  SoccerEvent,
   SoccerAction,
-  MarketType,
   StatusId,
-  GoalEvent,
-  CornerEvent,
-  YellowCardEvent,
-  RedCardEvent,
-  PenaltyOutcomeEvent,
-  VarCheckEvent,
-  VarEndEvent,
-  StatusChangeEvent,
-} from "./event-parser";
-import type { MatchState } from "./fixture-watcher";
+  type SoccerEvent,
+  type GoalEvent,
+  type CornerEvent,
+  type YellowCardEvent,
+  type RedCardEvent,
+  type PenaltyOutcomeEvent,
+  type VarCheckEvent,
+  type VarEndEvent,
+  type StatusChangeEvent,
+  type MatchState,
+} from "../domain/football/types";
 
-export enum RoundSide {
+export enum MarketSide {
   Yes = 1,
   No = 2,
   NoGoal = 3,
@@ -23,14 +23,11 @@ export enum RoundSide {
   Away = 2,
 }
 
-export type TriggerAction =
-  | { type: "open_round"; fixtureId: number; matchPda: string; roundId: number; marketType: MarketType; lockSeconds: number; deadlineSeconds: number; triggerSseSeq?: number }
-  | { type: "settle_onchain"; fixtureId: number; matchPda: string; roundId: number; marketType: MarketType; settlementSeq: number }
-  | { type: "settle_offchain"; fixtureId: number; matchPda: string; roundId: number; marketType: MarketType; outcome: "Yes" | "No" | "Home" | "Away" | "NoGoal" | "Cancelled" }
-  | { type: "confirm_round"; fixtureId: number; matchPda: string; roundId: number };
+/** Compatibility alias retained while callers migrate to the domain name. */
+export type TriggerAction = MarketCommand;
 
-export interface RoundTracker {
-  roundId: number;
+export interface MarketTracker {
+  marketSeq: number;
   marketType: MarketType;
   status: "open" | "settling" | "settled";
   openedAt: number;
@@ -39,11 +36,20 @@ export interface RoundTracker {
   triggerEvent?: SoccerEvent;
 }
 
+export type { MarketOpenParams } from "../domain/markets";
+
+type SettlementKind = "onchain" | "offchain";
+interface MarketDefinition {
+  settlement: SettlementKind;
+  lock: number;
+  deadline: number;
+  outcomeCount: 2 | 3;
+  statKeys?: [number, number];
+}
+
 export const MIN_MARKET_DURATION = 15;
 export const MAX_MARKET_DURATION = 300;
 export const DEFAULT_DEADLINE_SECONDS = 120;
-export const FINALITY_DELAY_SECONDS = 60;
-
 export const MARKET_TIMINGS: Record<string, { lock: number; deadline: number }> = {
   NextGoalSide:        { lock: 30, deadline: 90 },
   GoalInWindow:        { lock: 15, deadline: 300 },
@@ -51,10 +57,23 @@ export const MARKET_TIMINGS: Record<string, { lock: number; deadline: number }> 
   CornerInWindow:      { lock: 15, deadline: 180 },
   NextYellowCard:      { lock: 30, deadline: 120 },
   YellowCardInWindow:  { lock: 15, deadline: 300 },
-  RedCardInMatch:      { lock: 15, deadline: 99999 },
+  RedCardInMatch:      { lock: 15, deadline: 7200 },
   PenaltyShootoutShot: { lock: 10, deadline: 30 },
   PenaltyShot:         { lock: 15, deadline: 90 },
   VARCheck:            { lock: 15, deadline: 120 },
+};
+
+const MARKET_DEFINITIONS: Record<MarketType, MarketDefinition> = {
+  [MarketType.NextGoalSide]: { settlement: "onchain", lock: 30, deadline: 90, outcomeCount: 3, statKeys: [1, 2] },
+  [MarketType.GoalInWindow]: { settlement: "onchain", lock: 15, deadline: 300, outcomeCount: 2, statKeys: [1, 2] },
+  [MarketType.NextCorner]: { settlement: "onchain", lock: 30, deadline: 120, outcomeCount: 3, statKeys: [7, 8] },
+  [MarketType.CornerInWindow]: { settlement: "onchain", lock: 15, deadline: 180, outcomeCount: 2, statKeys: [7, 8] },
+  [MarketType.NextYellowCard]: { settlement: "onchain", lock: 30, deadline: 120, outcomeCount: 3, statKeys: [3, 4] },
+  [MarketType.YellowCardInWindow]: { settlement: "onchain", lock: 15, deadline: 300, outcomeCount: 2, statKeys: [3, 4] },
+  [MarketType.RedCardInMatch]: { settlement: "onchain", lock: 15, deadline: 7_200, outcomeCount: 2, statKeys: [5, 6] },
+  [MarketType.PenaltyShootoutShot]: { settlement: "onchain", lock: 10, deadline: 30, outcomeCount: 2, statKeys: [5001, 5002] },
+  [MarketType.PenaltyShot]: { settlement: "offchain", lock: 15, deadline: 90, outcomeCount: 2 },
+  [MarketType.VARCheck]: { settlement: "offchain", lock: 15, deadline: 120, outcomeCount: 2 },
 };
 
 function statusEndsMatch(status: StatusId): boolean {
@@ -65,12 +84,30 @@ function statusEndsMatch(status: StatusId): boolean {
   );
 }
 
+function periodForState(state: MatchState): number {
+  switch (state.currentPeriod) {
+    case "H2": return 1000;
+    case "ET1": return 2000;
+    case "ET2": return 3000;
+    case "PE": return 5000;
+    default: return 0;
+  }
+}
+
+function statKeysForMarket(marketType: MarketType): [number, number] {
+  return MARKET_DEFINITIONS[marketType].statKeys ?? [0, 0];
+}
+
+function upstreamSequence(event: SoccerEvent | undefined, fallback: number): number {
+  return event?.metadata.txLineSequence ?? fallback;
+}
+
 interface FixtureState {
-  roundCounter: number;
-  rounds: Map<number, RoundTracker>;
+  marketCounter: number;
+  markets: Map<number, MarketTracker>;
   matchPda: string;
   penaltyShootoutMode: boolean;
-  penaltyShootoutRound: number;
+  penaltyShootoutMarket: number;
   cronWindowsEnabled: boolean;
   lastCronWindow: Map<string, number>;
 }
@@ -83,29 +120,56 @@ export class MarketTrigger extends EventEmitter {
     super();
   }
 
-  getNextRoundId(fixtureId: number): number {
+  restoreMarkets(markets: ReadonlyArray<{ fixture_id: string; market_seq: string; market_type: string; state: string; expires_at: number }>, matchPdas: ReadonlyMap<number, string>, cursors: ReadonlyMap<number, number> = new Map()): void {
+    for (const market of markets) {
+      if (market.state !== "OPEN" && market.state !== "LOCKED") continue;
+      const fixtureId = Number(market.fixture_id);
+      const f = this.getOrCreateFixture(fixtureId);
+      f.matchPda = matchPdas.get(fixtureId) ?? f.matchPda;
+      const marketType = market.market_type as MarketType;
+      const marketSeq = Number(market.market_seq);
+      f.marketCounter = Math.max(f.marketCounter, marketSeq + 1);
+      f.markets.set(marketSeq, {
+        marketSeq, marketType,
+        status: market.state === "LOCKED" ? "settled" : "open",
+        openedAt: Date.now(), expiresAt: market.expires_at * 1000,
+        settledAt: market.state === "LOCKED" ? Date.now() : undefined,
+      });
+      this.lastSeenSeq.set(fixtureId, cursors.get(fixtureId) ?? 0);
+    }
+  }
+
+  reset(): void {
+    this.fixtures.clear();
+    this.lastSeenSeq.clear();
+  }
+
+  getNextMarketSeq(fixtureId: number): number {
     const f = this.getOrCreateFixture(fixtureId);
-    const id = f.roundCounter;
-    f.roundCounter++;
+    const id = f.marketCounter;
+    f.marketCounter++;
     return id;
   }
 
-  getActiveRounds(fixtureId: number): RoundTracker[] {
+  getActiveMarkets(fixtureId: number): MarketTracker[] {
     const f = this.fixtures.get(fixtureId);
     if (!f) return [];
-    return Array.from(f.rounds.values()).filter(
+    return Array.from(f.markets.values()).filter(
       (r) => r.status === "open",
     );
+  }
+
+  registerSyntheticMarket(fixtureId: number, marketSeq: number, marketType: MarketType, expiresAtMs: number): void {
+    const f = this.getOrCreateFixture(fixtureId);
+    f.marketCounter = Math.max(f.marketCounter, marketSeq + 1);
+    f.markets.set(marketSeq, { marketSeq, marketType, status: "open", openedAt: Date.now(), expiresAt: expiresAtMs });
   }
 
   processEvent(event: SoccerEvent, fixtureId: number, currentMatchState: MatchState): void {
     const f = this.getOrCreateFixture(fixtureId);
     f.matchPda = currentMatchState.matchPda.toBase58();
 
-    const seq = (event as any).seq;
-    if (typeof seq === "number") {
-      this.lastSeenSeq.set(fixtureId, seq);
-    }
+    this.lastSeenSeq.set(fixtureId, event.metadata.txLineSequence);
 
     const actions: TriggerAction[] = [];
 
@@ -149,42 +213,44 @@ export class MarketTrigger extends EventEmitter {
   checkTimeouts(fixtureId: number): TriggerAction[] {
     const f = this.fixtures.get(fixtureId);
     if (!f) return [];
+    if (!f.matchPda) return [];
 
     const actions: TriggerAction[] = [];
     const now = Date.now();
 
-    for (const [, round] of f.rounds) {
-      if (round.status !== "open") {
-        if (round.status === "settling" && round.settledAt) {
-          if (now - round.settledAt >= FINALITY_DELAY_SECONDS * 1000) {
-            actions.push({
-              type: "confirm_round",
-              fixtureId,
-              matchPda: f.matchPda,
-              roundId: round.roundId,
-            });
-            round.status = "settled";
-          }
+    for (const [, market] of f.markets) {
+      if (market.status !== "open") {
+        if (market.status === "settling" && market.settledAt) {
+          actions.push({
+            type: "confirm_market",
+            fixtureId,
+            matchPda: f.matchPda,
+            marketSeq: market.marketSeq,
+            marketType: market.marketType,
+          });
+          market.status = "settled";
         }
         continue;
       }
 
-      if (now <= round.expiresAt) continue;
+      if (now <= market.expiresAt) continue;
 
-      round.status = "settling";
-      round.settledAt = now;
+      market.status = "settling";
+      market.settledAt = now;
 
-      switch (round.marketType) {
+      const seq = this.lastSeenSeq.get(fixtureId) ?? 0;
+
+      switch (market.marketType) {
         case MarketType.NextGoalSide:
         case MarketType.NextCorner:
         case MarketType.NextYellowCard:
           actions.push({
-            type: "settle_offchain",
+            type: "resolve_market_onchain",
             fixtureId,
             matchPda: f.matchPda,
-            roundId: round.roundId,
-            marketType: round.marketType,
-            outcome: "NoGoal",
+            marketSeq: market.marketSeq,
+            marketType: market.marketType,
+            settlementSeq: seq,
           });
           break;
 
@@ -193,23 +259,32 @@ export class MarketTrigger extends EventEmitter {
         case MarketType.YellowCardInWindow:
         case MarketType.PenaltyShootoutShot:
           actions.push({
-            type: "settle_onchain",
+            type: "resolve_market_onchain",
             fixtureId,
             matchPda: f.matchPda,
-            roundId: round.roundId,
-            marketType: round.marketType,
-            settlementSeq: 0,
+            marketSeq: market.marketSeq,
+            marketType: market.marketType,
+            settlementSeq: seq,
           });
           break;
 
         case MarketType.PenaltyShot:
-        case MarketType.VARCheck:
           actions.push({
-            type: "settle_offchain",
+            type: "resolve_market_offchain",
             fixtureId,
             matchPda: f.matchPda,
-            roundId: round.roundId,
-            marketType: round.marketType,
+            marketSeq: market.marketSeq,
+            marketType: market.marketType,
+            outcome: "No",
+          });
+          break;
+        case MarketType.VARCheck:
+          actions.push({
+            type: "resolve_market_offchain",
+            fixtureId,
+            matchPda: f.matchPda,
+            marketSeq: market.marketSeq,
+            marketType: market.marketType,
             outcome: "No",
           });
           break;
@@ -236,11 +311,11 @@ export class MarketTrigger extends EventEmitter {
     let f = this.fixtures.get(fixtureId);
     if (!f) {
       f = {
-        roundCounter: 1,
-        rounds: new Map(),
+        marketCounter: 1,
+        markets: new Map(),
         matchPda: "",
         penaltyShootoutMode: false,
-        penaltyShootoutRound: 0,
+        penaltyShootoutMarket: 0,
         cronWindowsEnabled: false,
         lastCronWindow: new Map(),
       };
@@ -249,19 +324,19 @@ export class MarketTrigger extends EventEmitter {
     return f;
   }
 
-  private findOpenRound(f: FixtureState, marketType: MarketType): RoundTracker | undefined {
-    for (const [, round] of f.rounds) {
+  private findOpenMarket(f: FixtureState, marketType: MarketType): MarketTracker | undefined {
+    for (const [, market] of f.markets) {
       if (
-        round.marketType === marketType &&
-        round.status === "open"
+        market.marketType === marketType &&
+        market.status === "open"
       ) {
-        return round;
+        return market;
       }
     }
     return undefined;
   }
 
-  private openRound(
+  private openMarket(
     fixtureId: number,
     marketType: MarketType,
     state: MatchState,
@@ -269,16 +344,21 @@ export class MarketTrigger extends EventEmitter {
     triggerEvent?: SoccerEvent,
   ): void {
     const f = this.getOrCreateFixture(fixtureId);
-    const roundId = this.getNextRoundId(fixtureId);
-    const timings = MARKET_TIMINGS[marketType] || {
+    const marketSeq = this.getNextMarketSeq(fixtureId);
+    const definition = MARKET_DEFINITIONS[marketType];
+    const timings = definition ?? (MARKET_TIMINGS[marketType] || {
       lock: 15,
       deadline: DEFAULT_DEADLINE_SECONDS,
-    };
+    });
     const now = Date.now();
-    const deadlineSec = Math.min(timings.deadline, MAX_MARKET_DURATION);
+    const deadlineSec = marketType === MarketType.RedCardInMatch
+      ? timings.deadline
+      : Number.isFinite(timings.deadline)
+      ? Math.min(timings.deadline, MAX_MARKET_DURATION)
+      : timings.deadline;
 
-    const tracker: RoundTracker = {
-      roundId,
+    const tracker: MarketTracker = {
+      marketSeq,
       marketType,
       status: "open",
       openedAt: now,
@@ -286,16 +366,25 @@ export class MarketTrigger extends EventEmitter {
       triggerEvent,
     };
 
-    f.rounds.set(roundId, tracker);
+    f.markets.set(marketSeq, tracker);
 
     actions.push({
-      type: "open_round",
+      type: "open_market",
       fixtureId,
-      matchPda: f.matchPda,
-      roundId,
+      matchPda: state.matchPda.toBase58(),
+      marketSeq,
       marketType,
       lockSeconds: timings.lock,
       deadlineSeconds: deadlineSec,
+      params: (() => {
+        const [keyA, keyB] = statKeysForMarket(marketType);
+        return {
+          participant: 0,
+          period: periodForState(state),
+          baselineA: state.stats[keyA] ?? 0,
+          baselineB: state.stats[keyB] ?? 0,
+        };
+      })(),
     });
   }
 
@@ -307,22 +396,22 @@ export class MarketTrigger extends EventEmitter {
   ): void {
     const f = this.getOrCreateFixture(fixtureId);
 
-    const current = this.findOpenRound(f, MarketType.NextGoalSide);
+    const current = this.findOpenMarket(f, MarketType.NextGoalSide);
     if (current) {
-      const outcome = event.participant === 1 ? "Home" : "Away";
       current.status = "settling";
       current.settledAt = Date.now();
       actions.push({
-        type: "settle_offchain",
+        type: "resolve_market_onchain",
         fixtureId,
         matchPda: f.matchPda,
-        roundId: current.roundId,
+        marketSeq: current.marketSeq,
         marketType: MarketType.NextGoalSide,
-        outcome,
+        settlementSeq: upstreamSequence(event, this.lastSeenSeq.get(fixtureId) ?? 0),
+        targetStatKey: event.participant === 1 ? 1 : 2,
       });
     }
 
-    this.openRound(fixtureId, MarketType.NextGoalSide, state, actions, event);
+    this.openMarket(fixtureId, MarketType.NextGoalSide, state, actions, event);
   }
 
   private handleCorner(
@@ -333,22 +422,22 @@ export class MarketTrigger extends EventEmitter {
   ): void {
     const f = this.getOrCreateFixture(fixtureId);
 
-    const current = this.findOpenRound(f, MarketType.NextCorner);
+    const current = this.findOpenMarket(f, MarketType.NextCorner);
     if (current) {
-      const outcome = event.participant === 1 ? "Home" : "Away";
       current.status = "settling";
       current.settledAt = Date.now();
       actions.push({
-        type: "settle_offchain",
+        type: "resolve_market_onchain",
         fixtureId,
         matchPda: f.matchPda,
-        roundId: current.roundId,
+        marketSeq: current.marketSeq,
         marketType: MarketType.NextCorner,
-        outcome,
+        settlementSeq: upstreamSequence(event, this.lastSeenSeq.get(fixtureId) ?? 0),
+        targetStatKey: event.participant === 1 ? 7 : 8,
       });
     }
 
-    this.openRound(fixtureId, MarketType.NextCorner, state, actions, event);
+    this.openMarket(fixtureId, MarketType.NextCorner, state, actions, event);
   }
 
   private handleYellowCard(
@@ -359,43 +448,44 @@ export class MarketTrigger extends EventEmitter {
   ): void {
     const f = this.getOrCreateFixture(fixtureId);
 
-    const current = this.findOpenRound(f, MarketType.NextYellowCard);
+    const current = this.findOpenMarket(f, MarketType.NextYellowCard);
     if (current) {
-      const outcome = event.participant === 1 ? "Home" : "Away";
       current.status = "settling";
       current.settledAt = Date.now();
       actions.push({
-        type: "settle_offchain",
+        type: "resolve_market_onchain",
         fixtureId,
         matchPda: f.matchPda,
-        roundId: current.roundId,
+        marketSeq: current.marketSeq,
         marketType: MarketType.NextYellowCard,
-        outcome,
+        settlementSeq: upstreamSequence(event, this.lastSeenSeq.get(fixtureId) ?? 0),
+        targetStatKey: event.participant === 1 ? 3 : 4,
       });
     }
 
-    this.openRound(fixtureId, MarketType.NextYellowCard, state, actions, event);
+    this.openMarket(fixtureId, MarketType.NextYellowCard, state, actions, event);
   }
 
   private handleRedCard(
-    _event: RedCardEvent,
+    event: RedCardEvent,
     fixtureId: number,
     state: MatchState,
     actions: TriggerAction[],
   ): void {
     const f = this.getOrCreateFixture(fixtureId);
 
-    const current = this.findOpenRound(f, MarketType.RedCardInMatch);
+    const current = this.findOpenMarket(f, MarketType.RedCardInMatch);
     if (current) {
       current.status = "settling";
       current.settledAt = Date.now();
       actions.push({
-        type: "settle_offchain",
+        type: "resolve_market_onchain",
         fixtureId,
         matchPda: f.matchPda,
-        roundId: current.roundId,
+        marketSeq: current.marketSeq,
         marketType: MarketType.RedCardInMatch,
-        outcome: "Yes",
+        settlementSeq: upstreamSequence(event, this.lastSeenSeq.get(fixtureId) ?? 0),
+        targetStatKey: event.participant === 1 ? 5 : 6,
       });
     }
   }
@@ -405,7 +495,7 @@ export class MarketTrigger extends EventEmitter {
     state: MatchState,
     actions: TriggerAction[],
   ): void {
-    this.openRound(fixtureId, MarketType.PenaltyShot, state, actions);
+    this.openMarket(fixtureId, MarketType.PenaltyShot, state, actions);
   }
 
   private handlePenaltyOutcome(
@@ -417,44 +507,43 @@ export class MarketTrigger extends EventEmitter {
     const f = this.getOrCreateFixture(fixtureId);
 
     if (event.outcome === "Retake") {
-      const current = this.findOpenRound(f, MarketType.PenaltyShot);
+      const current = this.findOpenMarket(f, MarketType.PenaltyShot);
       if (current) {
         current.expiresAt += 60_000;
       }
       return;
     }
 
-    const current = this.findOpenRound(f, MarketType.PenaltyShot);
+    const current = this.findOpenMarket(f, MarketType.PenaltyShot);
     if (current) {
-      const outcome = event.outcome === "Scored" ? "Yes" : "No";
       current.status = "settling";
       current.settledAt = Date.now();
       actions.push({
-        type: "settle_offchain",
+        type: "resolve_market_offchain",
         fixtureId,
         matchPda: f.matchPda,
-        roundId: current.roundId,
+        marketSeq: current.marketSeq,
         marketType: MarketType.PenaltyShot,
-        outcome,
+        outcome: event.outcome === "Scored" ? "Yes" : "No",
       });
     }
 
     if (f.penaltyShootoutMode) {
-      const soRound = this.findOpenRound(f, MarketType.PenaltyShootoutShot);
-      if (soRound) {
-        soRound.status = "settling";
-        soRound.settledAt = Date.now();
+      const soMarket = this.findOpenMarket(f, MarketType.PenaltyShootoutShot);
+      if (soMarket) {
+        soMarket.status = "settling";
+        soMarket.settledAt = Date.now();
         actions.push({
-          type: "settle_onchain",
+          type: "resolve_market_onchain",
           fixtureId,
           matchPda: f.matchPda,
-          roundId: soRound.roundId,
+          marketSeq: soMarket.marketSeq,
           marketType: MarketType.PenaltyShootoutShot,
-          settlementSeq: (event as any).seq ?? 0,
+          settlementSeq: event.metadata.txLineSequence,
         });
       }
-      this.openRound(fixtureId, MarketType.PenaltyShootoutShot, state, actions);
-      f.penaltyShootoutRound++;
+      this.openMarket(fixtureId, MarketType.PenaltyShootoutShot, state, actions);
+      f.penaltyShootoutMarket++;
     }
   }
 
@@ -464,7 +553,7 @@ export class MarketTrigger extends EventEmitter {
     state: MatchState,
     actions: TriggerAction[],
   ): void {
-    this.openRound(fixtureId, MarketType.VARCheck, state, actions, event);
+    this.openMarket(fixtureId, MarketType.VARCheck, state, actions, event);
   }
 
   private handleVarEnd(
@@ -475,16 +564,16 @@ export class MarketTrigger extends EventEmitter {
   ): void {
     const f = this.getOrCreateFixture(fixtureId);
 
-    const current = this.findOpenRound(f, MarketType.VARCheck);
+    const current = this.findOpenMarket(f, MarketType.VARCheck);
     if (current) {
       const outcome = event.outcome === "Overturned" ? "Yes" : "No";
       current.status = "settling";
       current.settledAt = Date.now();
       actions.push({
-        type: "settle_offchain",
+        type: "resolve_market_offchain",
         fixtureId,
         matchPda: f.matchPda,
-        roundId: current.roundId,
+        marketSeq: current.marketSeq,
         marketType: MarketType.VARCheck,
         outcome,
       });
@@ -501,15 +590,15 @@ export class MarketTrigger extends EventEmitter {
 
     switch (event.statusId) {
       case StatusId.FirstHalf:
-        this.openRound(fixtureId, MarketType.NextGoalSide, state, actions);
-        this.openRound(fixtureId, MarketType.RedCardInMatch, state, actions);
+        this.openMarket(fixtureId, MarketType.NextGoalSide, state, actions);
+        this.openMarket(fixtureId, MarketType.RedCardInMatch, state, actions);
         break;
 
       case StatusId.PenaltyShootout:
         f.penaltyShootoutMode = true;
-        f.penaltyShootoutRound = 0;
-        this.openRound(fixtureId, MarketType.PenaltyShootoutShot, state, actions);
-        f.penaltyShootoutRound++;
+        f.penaltyShootoutMarket = 0;
+        this.openMarket(fixtureId, MarketType.PenaltyShootoutShot, state, actions);
+        f.penaltyShootoutMarket++;
         break;
 
       case StatusId.FinishedAfterPenaltyShootout:
@@ -529,6 +618,9 @@ export class MarketTrigger extends EventEmitter {
     if (!f) return;
 
     const onChainMarkets = new Set<MarketType>([
+      MarketType.NextGoalSide,
+      MarketType.NextCorner,
+      MarketType.NextYellowCard,
       MarketType.GoalInWindow,
       MarketType.CornerInWindow,
       MarketType.YellowCardInWindow,
@@ -538,27 +630,27 @@ export class MarketTrigger extends EventEmitter {
 
     const seq = this.lastSeenSeq.get(fixtureId) ?? 0;
 
-    for (const [, round] of f.rounds) {
-      if (round.status !== "open") continue;
-      round.status = "settling";
-      round.settledAt = Date.now();
+    for (const [, market] of f.markets) {
+      if (market.status !== "open") continue;
+      market.status = "settling";
+      market.settledAt = Date.now();
 
-      if (onChainMarkets.has(round.marketType)) {
+      if (onChainMarkets.has(market.marketType)) {
         actions.push({
-          type: "settle_onchain",
+          type: "resolve_market_onchain",
           fixtureId,
           matchPda: f.matchPda,
-          roundId: round.roundId,
-          marketType: round.marketType,
+          marketSeq: market.marketSeq,
+          marketType: market.marketType,
           settlementSeq: seq,
         });
       } else {
         actions.push({
-          type: "settle_offchain",
+          type: "resolve_market_offchain",
           fixtureId,
           matchPda: f.matchPda,
-          roundId: round.roundId,
-          marketType: round.marketType,
+          marketSeq: market.marketSeq,
+          marketType: market.marketType,
           outcome: "No",
         });
       }
@@ -569,23 +661,23 @@ export class MarketTrigger extends EventEmitter {
     const f = this.fixtures.get(fixtureId);
     if (!f) return;
 
-    const soRound = this.findOpenRound(f, MarketType.PenaltyShootoutShot);
-    if (soRound) {
-      soRound.status = "settling";
-      soRound.settledAt = Date.now();
+    const soMarket = this.findOpenMarket(f, MarketType.PenaltyShootoutShot);
+    if (soMarket) {
+      soMarket.status = "settling";
+      soMarket.settledAt = Date.now();
       const seq = this.lastSeenSeq.get(fixtureId) ?? 0;
       actions.push({
-        type: "settle_onchain",
+        type: "resolve_market_onchain",
         fixtureId,
         matchPda: f.matchPda,
-        roundId: soRound.roundId,
+        marketSeq: soMarket.marketSeq,
         marketType: MarketType.PenaltyShootoutShot,
         settlementSeq: seq,
       });
     }
 
     f.penaltyShootoutMode = false;
-    f.penaltyShootoutRound = 0;
+    f.penaltyShootoutMarket = 0;
   }
 
   private checkCronWindows(
@@ -610,7 +702,7 @@ export class MarketTrigger extends EventEmitter {
     for (const w of windows) {
       const lastOpened = f.lastCronWindow.get(w.marketType) ?? 0;
       if (matchTimeSec - lastOpened >= w.intervalSec) {
-        this.openRound(fixtureId, w.marketType, state, actions);
+        this.openMarket(fixtureId, w.marketType, state, actions);
         f.lastCronWindow.set(w.marketType, matchTimeSec);
       }
     }

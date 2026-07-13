@@ -11,113 +11,104 @@ related_to:
 tags: [constants, seeds, enums, errors, StatKey]
 ---
 
-# KickTick — Constants & Seeds (Phase 1)
-
-> Single source of truth for addresses, seeds, config values. Read before any on-chain interaction.
-
----
+# KickTick — Constants & Seeds
 
 ## Program IDs
 
-| Component | Devnet | Mainnet |
-|-----------|--------|---------|
-| **KickTick** | `CCmcpUZttSJqUabxBcyvHp4uC89EkrXce5YSEvRgE7tc` | TBD |
-| **TxOracle** | `6pW64gN1s2uqjHkn1unFeEjAwJkPGHoppGvS715wyP2J` | `9ExbZjAapQww1vfcisDmrngPinHTEfpjYRWMunJgcKaA` |
+| Component | Devnet | Source |
+|---|---|---|
+| KickTick | `LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND` | `Anchor.toml`, `lib.rs`, relayer constants |
+| TxOracle | `6pW64gN1s2uqjHkn1unFeEjAwJkPGHoppGvS715wyP2J` | `constants.rs` |
 
-Defined in: `kicktick/programs/kicktick/src/constants.rs:4`
+The program ID must match the deployed binary and the copied IDL. Mainnet
+addresses are not defined by the current project configuration.
 
----
+## PDA seeds
 
-## PDA Seeds
+| Account | Seeds | Purpose |
+|---|---|---|
+| `Config` | `config` | Global admin, relayer, oracle settings |
+| `UserAccount` | `user`, owner | User collateral bookkeeping |
+| `UserVault` | `user_vault`, owner | User USDC custody |
+| `Match_` | `match`, fixture ID as signed i64 LE | Fixture metadata |
+| `Market` | `market`, fixture ID as signed i64 LE, market type byte, market sequence as u64 LE | Tradable market identity |
+| `MarketVault` | `market_vault`, Market PDA | Market collateral and payouts |
+| `Position` | `position`, Market PDA, owner | User shares for one market |
+| `OrderAccount` | `order`, owner, nonce as u64 LE | Wallet order terms and remaining reserve |
 
-| Account | Seeds | Notes |
-|---------|-------|-------|
-| `Config` | `["config"]` | One per program |
-| `Match_` | `["match", fixture_id (i64 LE)]` | One per fixture |
-| `MatchVault` | `["match_vault", match_pubkey]` | System-owned account, zero data |
-| `Round` | `["round", match_pubkey, round_id (u64 LE)]` | One round per match id |
-| `Position` | `["position", fixture_id (i64 LE), round_id (u64 LE), owner]` | One per bettor per round |
-| `SponsorVault` | `["sponsor_vault"]` | Global sponsor liquidity pool |
+## Market types and status
 
-Derivation paths: `init_match.rs:58`, `open_round.rs:23`, `place_bet.rs:34`, `fund_sponsor.rs:24`
-
----
-
-## Enums
-
-### `MarketType`
-```rust
-// On-chain (CPI validate_stat)
+```text
+MarketType:
 NextGoalSide, GoalInWindow, NextCorner, CornerInWindow,
-NextYellowCard, YellowCardInWindow, RedCardInMatch, PenaltyShootoutShot
+NextYellowCard, YellowCardInWindow, RedCardInMatch,
+PenaltyShootoutShot, PenaltyShot, VARCheck
 
-// Off-chain (relayer sets outcome)
-PenaltyShot, VARCheck
+MarketStatus:
+Open, Locked, ResolvedPending, Resolved, Voided
+
+OrderSide:
+Buy, Sell
+
+OrderStatus:
+Open, Partial, Filled, Cancelled, Expired
 ```
-Defined in: `state/round.rs:6-19`
 
-### `RoundStatus`
-```rust
-Open, Locked, ResolvedPending, Settled, Voided, Cancelled
-```
-Defined in: `state/round.rs:63-70`
+The first, third, fifth, and eighth market types are ternary; the other market
+types are binary. `PenaltyShot` and `VARCheck` use relayer-authorized off-chain
+resolution. The remaining types require oracle proof resolution.
 
-### `RoundOutcome`
-```rust
-None, Yes, No, NoGoal, Home, Away, Cancelled
-```
-Defined in: `state/round.rs:82-89`
+Market resolution may still understand ternary market types, but the current
+CLOB order and complete-set instructions accept binary markets only.
 
----
-
-## Config Values
+## Numeric constraints
 
 | Parameter | Value | Source |
-|-----------|-------|--------|
-| Min market duration | **15 seconds** | `constants.rs:17` |
-| Max market duration | **300 seconds** (5 min) | `constants.rs:18` |
-| Finality delay | **60 seconds** | `constants.rs:22` |
-| Default lock seconds | **15 seconds** | `constants.rs:20` |
-| Default deadline seconds | **120 seconds** | `constants.rs:21` |
-| Min round liquidity | **0.01 SOL** (10M lamports) | `constants.rs:25` |
-| CPI compute units | **1,400,000** | `constants.rs:28` |
+|---|---:|---|
+| Minimum market duration | 15 seconds | `MIN_MARKET_DURATION` |
+| Maximum market duration | 300 seconds | `MAX_MARKET_DURATION` |
+| Maximum outcomes | 3 | `MAX_OUTCOMES` |
+| Price scale | 10,000 bps | `PRICE_SCALE_BPS` |
+| Price tick | 100 bps | `PRICE_TICK_BPS` |
+| Minimum price | 100 bps | `MIN_PRICE_BPS` |
+| Maximum price | 9,900 bps | `MAX_PRICE_BPS` |
+| Minimum trade quantity | 100 shares | `MIN_TRADE_QUANTITY` |
+| Minimum configured liquidity | 10,000 USDC base units | `MIN_MARKET_LIQUIDITY_BASE_UNITS` |
 
----
+`finality_delay` remains in Config for account compatibility and is initialized
+to zero by the current program. `DEFAULT_LOCK_SECONDS` is also retained for
+compatibility with older round terminology; current markets do not close on a
+fixed pre-deadline lock timer. They lock when the outcome becomes determinable
+or after the deadline.
 
-## StatKey Map (TxLINE Soccer Feed v1.0)
+## Period constants
 
-| Key | Stat | Period modifier |
-|-----|------|----------------|
-| 1 | P1 Total Goals | +1000 = H1 (+2000 = H2) |
-| 2 | P2 Total Goals | +1000 = H1 (+2000 = H2) |
-| 3 | P1 Total Yellow Cards | +1000 = H1 |
-| 4 | P2 Total Yellow Cards | +1000 = H1 |
-| 5 | P1 Total Red Cards | +1000 = H1 |
-| 6 | P2 Total Red Cards | +1000 = H1 |
-| 7 | P1 Total Corners | +1000 = H1 |
-| 8 | P2 Total Corners | +1000 = H1 |
-| 5001 | P1 Penalty Shootout Goals | PE period |
-| 5002 | P2 Penalty Shootout Goals | PE period |
+| Constant | Value |
+|---|---:|
+| `PERIOD_H1` | 0 |
+| `PERIOD_H2` | 1000 |
+| `PERIOD_ET1` | 2000 |
+| `PERIOD_ET2` | 3000 |
+| `PERIOD_PE` | 5000 |
 
-Defined in: `constants.rs:31-46`
+These values are the current code values. `PERIOD_H1 = 0` is retained as the
+program's full-match/default period representation; do not silently substitute
+the values from external TxLINE documentation.
 
----
+## Stat keys used by the program
 
-## TxOracle selected PDAs (for CPI)
+| Constant | Value | Meaning |
+|---|---:|---|
+| `STATKEY_P1_GOALS` | 1 | Participant 1 goals |
+| `STATKEY_P2_GOALS` | 2 | Participant 2 goals |
+| `STATKEY_P1_YC` | 3 | Participant 1 yellow cards |
+| `STATKEY_P2_YC` | 4 | Participant 2 yellow cards |
+| `STATKEY_P1_RC` | 5 | Participant 1 red cards |
+| `STATKEY_P2_RC` | 6 | Participant 2 red cards |
+| `STATKEY_P1_CORNERS` | 7 | Participant 1 corners |
+| `STATKEY_P2_CORNERS` | 8 | Participant 2 corners |
+| `STATKEY_P1_PE` | 5001 | Participant 1 penalty shootout goals |
+| `STATKEY_P2_PE` | 5002 | Participant 2 penalty shootout goals |
 
-| Account | Seeds | Notes |
-|---------|-------|-------|
-| `daily_odds_merkle_roots` | `["daily_odds_merkle_roots", epochDay (2 bytes LE)]` | Odds data |
-| `daily_scores_merkle_roots` | `["daily_scores_merkle_roots"]` | Score data (validate_stat) |
-| `pricing_matrix` | `["pricing_matrix"]` | Subscription pricing |
-| `token_treasury_pda` | `["token_treasury_pda"]` | Token treasury |
-
----
-
-## Network Endpoints
-
-| Service | URL |
-|---------|-----|
-| Solana Devnet RPC | `https://api.devnet.solana.com` |
-| TxLINE Devnet API | `https://txline-dev.txodds.com` |
-| TxLINE Mainnet API | `https://txline.txodds.com` |
+The exact stat/predicate mapping is implemented in the oracle settlement
+handler and must be kept aligned with its `ValidateStatArgs` construction.

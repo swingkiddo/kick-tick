@@ -20,7 +20,7 @@ tags: [deploy, devnet, mainnet, docker, priority-fee]
 |-------------|---------|
 | Docker | Build and run deployment environment |
 | SOL on deployer wallet | Pay for program account + tx fees |
-| `kicktick/kicktick-deployer.json` | Deployer keypair |
+| Repository-root `keypair.json` | Deployer keypair mounted into the Docker deploy container |
 
 Get devnet SOL: `solana airdrop 2 --url devnet`
 
@@ -56,26 +56,25 @@ Get devnet SOL: `solana airdrop 2 --url devnet`
 
 ---
 
-## Idempotency Checks
+## Existing deployment behavior
 
-The deploy script performs two checks to avoid redundant operations:
-
-| Check | Location | Behavior |
-|-------|----------|----------|
-| Program exists | `solana program show <ID>` | Skip deploy if already exists |
-| Config PDA initialized | `init-kicktick.ts:60-64` | Skip init if PDA exists |
+The deploy script checks whether the program account exists to report whether
+the operation is a first deploy or an update. It still executes
+`solana program deploy` in both cases. Config initialization is idempotent and
+is skipped by `init-kicktick.ts` when the Config PDA already exists.
 
 ---
 
 ## What Happens
 
 1. **Build Docker image** (if not exists) via `scripts/build.sh contracts`
-2. **Get program ID** from `target/deploy/kicktick-keypair.json`
+2. **Get program ID** from `kicktick/target/deploy/kicktick-keypair.json`
 3. **Check program status** on target network
 4. **Build & deploy** inside Docker container:
    - `anchor build`
-   - `anchor deploy --provider.cluster <network> -- --with-compute-unit-price <fee>`
-5. **Initialize Config PDA** via `scripts/init-kicktick.ts` (idempotent)
+   - `solana program deploy target/deploy/kicktick.so --program-id target/deploy/kicktick-keypair.json --url <network> --with-compute-unit-price <fee>`
+5. **Initialize Config PDA** via `scripts/init-kicktick.ts` using the mounted
+   repository-root `keypair.json` (idempotent)
 6. **Save deployment info** to `deployment-<network>.json`
 
 ---
@@ -94,14 +93,16 @@ After deploy:
 
 ## Update Program ID
 
-After first deploy, update program ID in 4 places:
+After deploying with a new program keypair, update every declared and
+client-facing program ID:
 
-| File | Line | Field |
-|------|------|-------|
-| `programs/kicktick/src/lib.rs` | 8 | `declare_id!("...")` |
-| `frontend/lib/constants.ts` | 10 | `kicktickProgramId` |
-| `relayer/.env` | — | `KICKTICK_PROGRAM_ID` |
-| `kicktick/Anchor.toml` | 8 | `kicktick = "..."` |
+| File | Field |
+|------|-------|
+| `kicktick/programs/kicktick/src/lib.rs` | `declare_id!("...")` |
+| `kicktick/Anchor.toml` | localnet and devnet program entries |
+| `relayer/config/constants.json` | `kicktickProgramId` |
+| `relayer/.env` | `KICKTICK_PROGRAM_ID` override, if present |
+| frontend environment / `scripts/run.sh` | `VITE_KICKTICK_PROGRAM_ID` |
 
 ---
 

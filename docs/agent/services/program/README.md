@@ -15,51 +15,63 @@ tags: [program, overview, PDA]
 
 ## Purpose
 
-Sub-minute prediction markets on Solana. Trustless settlement via CPI to txoracle program. Users bet native SOL on real-time soccer events with on-chain Merkle proof verification.
+Sub-minute prediction markets on Solana. Trustless market resolution via CPI to the TxOracle program. Users trade USDC-denominated shares on real-time soccer events through CLOB markets with on-chain Merkle proof verification.
 
 ## Key Concepts
 
-### Native SOL
-No SPL tokens. All bets, payouts, and sponsor liquidity use native SOL (lamports).
+### USDC collateral
+User collateral, CLOB settlement, and payouts use the configured SPL USDC mint.
+The mint, decimals, and token program are captured in `Config`; user and market
+vaults are SPL token accounts.
 
-### PDA Types (5)
+### PDA Types
 | PDA | Seeds | Purpose |
 |-----|-------|---------|
-| Config | `["config"]` | Global config, admin, oracle program ID |
-| Match_ | `["match", fixture_id]` | Match lifecycle, team names, vault |
-| Round | `["round", match_pubkey, round_id]` | Market round state, outcome, settlement |
-| Position | `["position", fixture_id, round_id, owner]` | User bet per round |
-| SponsorVault | `["sponsor_vault"]` | Global sponsor liquidity pool |
-
-Plus **MatchVault** — system-owned account `["match_vault", match_pubkey]`, holds lamports only.
+| Config | `["config"]` | Global config, admin, oracle program ID, relayer |
+| Match_ | `["match", fixture_id]` | Match metadata and lifecycle compatibility fields |
+| Market | `["market", fixture_id, market_type, market_seq]` | Tradable market state, expiry, resolution |
+| Position | `["position", market, owner]` | User position per market |
+| OrderAccount | `["order", owner, nonce]` | Wallet order terms and exact remaining reserve |
+| UserAccount / UserVault | `["user", owner]` / `["user_vault", owner]` | Wallet collateral bookkeeping and custody |
+| MarketVault | `["market_vault", market]` | Market collateral and complete-set funds |
 
 Full details: `program/ARCHITECTURE.md`
 
-### Instructions (12)
+### Instructions
 
-| # | Instruction | Purpose |
-|---|-------------|---------|
-| 1 | `init_config` | Initialize global Config PDA (one-time) |
-| 2 | `init_match` | Create match from TxLINE fixture |
-| 3 | `fund_sponsor` | Deposit SOL into SponsorVault |
-| 4 | `sponsor_round` | Allocate sponsor liquidity to round |
-| 5 | `open_round` | Open betting round with market type + timing |
-| 6 | `place_bet` | Place bet (YES/NO/abstain) with native SOL |
-| 7 | `settle_round` | Settle via CPI `txoracle::validate_stat` |
-| 8 | `settle_offchain_round` | Settle off-chain markets (PenaltyShot, VARCheck) |
-| 9 | `confirm_round` | Confirm after finality delay (60s) |
-| 10 | `claim_winnings` | Claim pro-rata winnings |
-| 11 | `refund_bet` | Refund cancelled/voided round |
-| 12 | `cancel_round` | Cancel open round |
-| 13 | `challenge_equivocation` | Challenge conflicting settlement |
+| Instruction | Purpose |
+|---|---|
+| `init_config` / `set_relayer` | Bootstrap and rotate global authority |
+| `init_match` | Create fixture metadata and match vault |
+| `init_user` / `deposit` / `withdraw` | Manage user collateral |
+| `init_market` / `lock_market` | Create and freeze a market when its outcome is known or its deadline expires |
+| `create_order` / `cancel_order` | Reserve collateral or shares for a wallet order and release them on owner cancellation |
+| `expire_order` / `cancel_order_after_lock` | Relayer cleanup of expired or post-lock orders |
+| `resolve_market_with_proof` | Resolve through TxOracle CPI |
+| `resolve_market_offchain` | Resolve trusted off-chain market types |
+| `confirm_market` / `void_market` | Finalize or void a market |
+| `settle_complete_set` | Create a binary complete set for a fill |
+| `settle_share_trade` | Transfer shares between buyer and seller |
+| `split` / `merge` | Convert exact collateral to/from binary YES+NO complete sets |
+| `claim` | Pay winning/voided shares to a user |
+| `cleanup_position` / `close_market_vault` | Reclaim terminal account rent |
 
 ### Settlement Models
 
-- **On-chain:** `settle_round` → CPI `txoracle::validate_stat` with Merkle proof accounts. Binary/ternary predicates per MarketType.
-- **Off-chain:** `settle_offchain_round` → relayer sets outcome for PenaltyShot, VARCheck.
-- **Confirm:** `confirm_round` after `FINALITY_DELAY_SECONDS` (60s).
-- **Payout:** `claim_winnings` → pro-rata `(position.amount * total_pool) / winning_pool`.
-- **Refund:** voided/cancelled rounds return full `position.amount`.
+- **On-chain:** `resolve_market_with_proof` → CPI `txoracle::validate_stat` with Merkle proof accounts. Binary/ternary predicates per MarketType.
+- **Off-chain:** `resolve_market_offchain` → relayer sets outcome for PenaltyShot and VARCheck.
+- **Confirm:** `confirm_market` finalizes a market after resolution.
+- **Locking:** A market is open for trading while its outcome is uncertain. The
+  relayer should lock it immediately when an event makes the outcome
+  determinable; after the deadline, any caller may perform the timeout lock.
+- **CLOB trading:** The relayer matches signed orders off-chain and submits
+  complete-set or share-trade fills through the relayer-authorized instructions.
+- **Exact reserves:** BUY orders store a ceil-based `reserved_collateral` value;
+  fills, cancellation, and expiry consume or release that stored amount exactly.
+- **Binary CTF scope:** split, merge, order creation, and CLOB settlement support
+  binary YES/NO markets only in this release.
+- **Payout:** `claim` → winning or voided share payout from the MarketVault to the UserVault.
+- **Cleanup:** `cleanup_position` and `close_market_vault` clear finished market state.
 
 ### Market Types
 
@@ -73,36 +85,39 @@ Full details: `program/ARCHITECTURE.md`
 ## File Structure
 
 ```
-programs/kicktick/src/
-├── lib.rs (140 lines) — module router, 12 instructions
-├── constants.rs (48 lines) — seeds, limits, StatKeys, CPI discriminator
-├── errors.rs (102 lines) — 30 error codes
-├── state/ (6 files)
-│   ├── mod.rs (11 lines) — re-exports
-│   ├── config.rs (15 lines) — Config PDA
-│   ├── match_.rs (47 lines) — Match_ PDA
-│   ├── round.rs (143 lines) — Round PDA, MarketType, RoundStatus, RoundOutcome
-│   ├── position.rs (16 lines) — Position PDA
-│   └── vault.rs (12 lines) — SponsorVault PDA
-└── instructions/ (11 files)
-    ├── mod.rs (22 lines) — re-exports
-    ├── init_config.rs (32 lines)
-    ├── init_match.rs (104 lines)
-    ├── fund_sponsor.rs (107 lines) — fund_sponsor + sponsor_round
-    ├── open_round.rs (75 lines)
-    ├── place_bet.rs (86 lines)
-    ├── settle_round.rs (235 lines) — CPI validate_stat
-    ├── settle_offchain_round.rs (46 lines)
-    ├── confirm_round.rs (41 lines)
-    ├── claim.rs (203 lines) — claim_winnings + refund_bet
-    └── cancel_round.rs (87 lines) — cancel_round + challenge_equivocation
+kicktick/programs/kicktick/src/
+├── lib.rs — module router
+├── constants.rs — seeds, limits, StatKeys, CPI discriminator
+├── errors.rs — error codes
+├── state/
+│   ├── config.rs — Config PDA
+│   ├── match_.rs — Match_ PDA
+│   ├── market.rs — Market PDA, MarketType, MarketStatus, MarketParams
+│   ├── position.rs — Position PDA with outcome shares
+│   ├── user_account.rs — UserAccount PDA
+└── instructions/
+    ├── mod.rs — re-exports
+    ├── init_config.rs
+    ├── init_match.rs
+    ├── market.rs — market lifecycle and relayer authority
+    ├── user.rs — user account, deposit, withdraw
+    ├── order.rs — wallet order reservation, cancellation, and cleanup
+    ├── trade.rs — complete-set and share-trade settlement
+    ├── ctf.rs — public binary split and merge
+    ├── oracle.rs — proof settlement
+    ├── redeem.rs — claim, cleanup, vault close
+    └── token.rs — SPL token transfers and price-cost math
 ```
 
 ## Tests
 
-- Test file: `kicktick/tests/kicktick.ts` (255 lines)
-- Flow: init_config → init_match → open_round → place_bet → settle_offchain → claim_winnings
-- Run: `anchor test --skip-deploy`
+- Test files: `kicktick/tests/kicktick.ts`, `kicktick/tests/market.ts`,
+  `kicktick/tests/standalone-validator.ts`
+- Flows cover Config/user collateral, market lifecycle, order reservation and
+  release, CLOB complete-set settlement, share trades, split/merge, voiding,
+  cleanup, and error conditions.
+- Run through the repository's Docker workflow; do not use host-side Anchor
+  commands as the operational path.
 
 ## Related Docs
 
