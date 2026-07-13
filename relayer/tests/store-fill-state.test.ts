@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import type { Fill } from "../src/domain/settlement/types";
+import { MatchingEngine } from "../src/clob/matching-engine";
 import { ClobStore } from "../src/clob/store";
 import type { StoredOrder } from "../src/clob/types";
 
@@ -69,6 +70,34 @@ describe("ClobStore fill state invariants", () => {
 
     expect(store.listPendingFills().map(candidate => candidate.market_sequence)).to.deep.equal([2n, 10n]);
   });
+
+  it("reserves only one head fill and matches the next after confirmation", () => {
+    store.insertOrder(order("buy-2", "buyer-2", "BUY"));
+    store.insertOrder(order("sell-2", "seller-2", "SELL"));
+    const engine = new MatchingEngine(store);
+    const market = store.getMarket("market-1")!;
+
+    const first = engine.match(market).fills;
+    expect(first).to.have.length(1);
+    expect(first[0].market_sequence).to.equal(0n);
+    expect(store.listPendingFills()).to.have.length(1);
+
+    store.confirmFill(first[0].id);
+    const second = engine.match(store.getMarket("market-1")!).fills;
+    expect(second).to.have.length(1);
+    expect(second[0].market_sequence).to.equal(1n);
+  });
+
+  it("does not match behind an unresolved head fill", () => {
+    const first = fill("fill-0", 0n);
+    store.reserveFill(first, quantities(first));
+
+    const result = new MatchingEngine(store).match(store.getMarket("market-1")!);
+
+    expect(result.fills).to.deep.equal([]);
+    expect(store.listPendingFills().map(candidate => candidate.id)).to.deep.equal([first.id]);
+  });
+
 });
 
 function order(id: string, owner: string, side: StoredOrder["side"]): StoredOrder {

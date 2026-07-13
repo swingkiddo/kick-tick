@@ -41,22 +41,20 @@ export class MatchingEngine {
   match(market: MarketRecord, nowSeconds = Math.floor(Date.now() / 1000)): MatchResult {
     const expired_order_ids = this.store.listExpiredOrders(nowSeconds).map(order => order.id);
     if (market.state !== "OPEN" || nowSeconds >= market.expires_at - 2) return { fills: [], expired_order_ids };
-    const sequence = this.store.nextFillSequence(market.market, market.chain_fill_sequence);
-    const fills: Fill[] = [];
-    let nextSequence = sequence;
-    for (;;) {
-      const orders = this.store.listOpenOrders(market.market).filter(order => available(order) > 0n && order.expires_at > nowSeconds);
-      const direct = this.nextDirect(market, orders, nextSequence);
-      const complete = direct ? undefined : this.nextCompleteSet(market, orders, nextSequence);
-      const fill = direct ?? complete;
-      if (!fill) break;
-      const quantities = new Map<string, bigint>();
-      for (const id of [...fill.maker_order_ids, ...fill.taker_order_ids]) quantities.set(id, fill.quantity);
-      this.store.reserveFill(fill, quantities);
-      fills.push(fill);
-      nextSequence++;
-    }
-    return { fills, expired_order_ids };
+    const sequence = this.store.nextFillSequence(market.market);
+    if (sequence === undefined) return { fills: [], expired_order_ids };
+
+    // The program accepts only the exact head sequence. Reserve one fill and
+    // wait for confirmation before allocating the next sequence for this market.
+    const orders = this.store.listOpenOrders(market.market).filter(order => available(order) > 0n && order.expires_at > nowSeconds);
+    const direct = this.nextDirect(market, orders, sequence);
+    const fill = direct ?? this.nextCompleteSet(market, orders, sequence);
+    if (!fill) return { fills: [], expired_order_ids };
+
+    const quantities = new Map<string, bigint>();
+    for (const id of [...fill.maker_order_ids, ...fill.taker_order_ids]) quantities.set(id, fill.quantity);
+    this.store.reserveFill(fill, quantities);
+    return { fills: [fill], expired_order_ids };
   }
 
   private nextDirect(market: MarketRecord, orders: StoredOrder[], sequence: bigint): Fill | undefined {

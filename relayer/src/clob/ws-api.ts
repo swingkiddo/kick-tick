@@ -150,9 +150,15 @@ export class ClobWsApi {
       this.store.insertOrder(stored);
       send(ws, "order_ack", { order_id: stored.id, status: stored.status, remaining_quantity: stored.remaining_quantity.toString() });
       this.publishMarket(stored.market);
-      const result = this.engine.match(market);
-      if (result.fills.length) void Promise.resolve(this.options.onFills?.(market.market)).catch(() => undefined);
-      this.publishMarket(stored.market);
+      try {
+        const result = this.engine.match(market);
+        if (result.fills.length) void Promise.resolve(this.options.onFills?.(market.market)).catch(() => undefined);
+        this.publishMarket(stored.market);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`Matching deferred for market ${stored.market}: ${message}`);
+        send(ws, "error", { code: "MATCHING_DEFERRED", message: "order accepted; matching will be retried" });
+      }
     } catch (error) { send(ws, "order_rejected", { message: error instanceof Error ? error.message : String(error) }); }
   }
 
