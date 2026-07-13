@@ -100,4 +100,14 @@ export class FillSettlementQueue extends EventEmitter {
     }
     return { confirmed, retry };
   }
+
+  /** Reconciles durable fills and resubmits only fills proven not to have advanced on-chain. */
+  async reconcileAndRetry(): Promise<{ confirmed: string[]; retry: string[] }> {
+    const result = await this.reconcile();
+    await Promise.all(result.retry.map(async id => {
+      const fill = this.store.getFill(id);
+      if (fill) await this.submit(fill);
+    }));
+    return result;
+  }
 }

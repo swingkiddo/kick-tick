@@ -39,7 +39,7 @@ export class RelayerScheduler {
         }
       }
       marketActions.recover(anchorClient).catch(error => console.warn("Periodic market lifecycle recovery failed:", error instanceof Error ? error.message : error));
-      fillSettlement.reconcile().catch(error => console.warn("Periodic fill reconciliation failed:", error instanceof Error ? error.message : error));
+      fillSettlement.reconcileAndRetry().catch(error => console.warn("Periodic fill reconciliation failed:", error instanceof Error ? error.message : error));
     }, 5_000));
     this.timers.push(setInterval(() => {
       orderCleanup.enqueueExpired();
