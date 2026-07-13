@@ -131,7 +131,7 @@ async function main() {
     }
     masterLabel = 'SOLANA_PRIVATE_KEY';
   } else {
-    const masterPath = path.resolve(__dirname, '..', 'kicktick-deployer.json');
+    const masterPath = path.resolve(__dirname, 'keypair.json');
     if (fs.existsSync(masterPath)) {
       master = loadKeypair(masterPath);
       masterLabel = masterPath;

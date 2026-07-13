@@ -3,7 +3,7 @@ import { Keypair, PublicKey } from "@solana/web3.js";
 import { ClobLifecycle } from "../src/clob/lifecycle";
 import { ClobStore } from "../src/clob/store";
 import { MarketActionExecutor } from "../src/market/action-executor";
-import { MarketType } from "../src/market/event-parser";
+import { MarketType } from "../src/domain/markets";
 import { TriggerAction } from "../src/market/triggers";
 
 describe("MarketActionExecutor", () => {
