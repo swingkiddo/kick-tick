@@ -46,6 +46,15 @@ pub struct CleanupOrder<'info> {
     pub position: Box<Account<'info, Position>>,
 }
 
+#[derive(Accounts)]
+pub struct CloseFilledOrder<'info> {
+    pub caller: Signer<'info>,
+    /// CHECK: constrained to order.owner and only receives the closed order account rent.
+    #[account(mut, address = order.owner @ KickTickError::InvalidOrder)] pub owner: UncheckedAccount<'info>,
+    #[account(mut, close = owner, seeds = [SEED_ORDER, order.owner.as_ref(), &order.nonce.to_le_bytes()], bump = order.bump)]
+    pub order: Box<Account<'info, OrderAccount>>,
+}
+
 fn release(order: &OrderAccount, user: &mut UserAccount, position: &mut Position) -> Result<()> {
     let remaining = order.remaining_quantity;
     match order.side {
@@ -119,13 +128,24 @@ pub fn cleanup_order_handler(ctx: Context<CleanupOrder>) -> Result<()> {
     Ok(())
 }
 
+pub fn close_filled_order_handler(ctx: Context<CloseFilledOrder>) -> Result<()> {
+    validate_filled_order(&ctx.accounts.order)
+}
+
+fn validate_filled_order(order: &OrderAccount) -> Result<()> {
+    require!(order.status == OrderStatus::Filled, KickTickError::OrderNotFilled);
+    require!(order.remaining_quantity == 0, KickTickError::OrderHasRemainingQuantity);
+    require!(order.reserved_collateral == 0, KickTickError::OrderHasReservedCollateral);
+    Ok(())
+}
+
 fn market_allows_terminal_cleanup(status: MarketStatus, expires_at: i64, now: i64) -> bool {
     status != MarketStatus::Open || now >= expires_at
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{market_allows_terminal_cleanup, release};
+    use super::{market_allows_terminal_cleanup, release, validate_filled_order};
     use crate::state::{MarketStatus, OrderAccount, OrderSide, OrderStatus, Position, UserAccount};
     use anchor_lang::prelude::Pubkey;
 
@@ -201,5 +221,27 @@ mod tests {
         release(&order(OrderSide::Sell, 60, 0), &mut user, &mut position).unwrap();
         assert_eq!(position.shares, [100, 0, 0]);
         assert_eq!(position.locked_shares, [0, 0, 0]);
+    }
+
+    #[test]
+    fn filled_order_cleanup_requires_zero_quantity_and_reserve() {
+        let mut filled = order(OrderSide::Buy, 0, 0);
+        filled.status = OrderStatus::Filled;
+        assert!(validate_filled_order(&filled).is_ok());
+
+        filled.remaining_quantity = 1;
+        assert!(validate_filled_order(&filled).is_err());
+        filled.remaining_quantity = 0;
+        filled.reserved_collateral = 1;
+        assert!(validate_filled_order(&filled).is_err());
+    }
+
+    #[test]
+    fn filled_order_cleanup_rejects_every_other_status() {
+        for status in [OrderStatus::Open, OrderStatus::Partial, OrderStatus::Cancelled] {
+            let mut candidate = order(OrderSide::Buy, 0, 0);
+            candidate.status = status;
+            assert!(validate_filled_order(&candidate).is_err());
+        }
     }
 }

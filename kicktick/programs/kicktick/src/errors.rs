@@ -141,6 +141,12 @@ pub enum KickTickError {
     InvalidAccountData,
     #[msg("Order is not open")]
     OrderNotOpen,
+    #[msg("Order is not filled")]
+    OrderNotFilled,
+    #[msg("Filled order still has remaining quantity")]
+    OrderHasRemainingQuantity,
+    #[msg("Filled order still has reserved collateral")]
+    OrderHasReservedCollateral,
     #[msg("Order parameters do not match")]
     InvalidOrder,
     #[msg("Invalid collateral mint")]

@@ -172,6 +172,11 @@ returns account rent to the owner. Cleanup is permissionless once the market is
 not Open or the clock reaches `Market.expires_at`; its caller has no authority
 over the released assets or rent recipient.
 
+A fully consumed order remains as a `Filled` Order PDA until
+`close_filled_order` closes it. That cleanup requires zero remaining quantity
+and zero reserved collateral, does not require the Position PDA to exist, and
+always returns rent to the recorded order owner.
+
 The serialized account is 110
 bytes including the Anchor discriminator. This is a breaking account-layout
 change: deployments require fresh Order PDA state.

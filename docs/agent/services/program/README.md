@@ -47,6 +47,7 @@ Full details: `program/ARCHITECTURE.md`
 | `init_market` / `lock_market` | Create and freeze a market when its outcome is known or its deadline expires |
 | `create_order` / `cancel_order` | Reserve collateral or shares for a wallet order and release them on owner cancellation |
 | `cleanup_order` | Permissionlessly releases active orders after lock or at the exact market deadline |
+| `close_filled_order` | Permissionlessly closes a zero-balance Filled Order PDA to its owner |
 | `resolve_market_with_proof` | Resolve through TxOracle CPI |
 | `resolve_market_offchain` | Resolve trusted off-chain market types |
 | `confirm_market` / `void_market` | Finalize or void a market |

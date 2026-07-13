@@ -107,6 +107,13 @@ It releases the same remaining resources as owner cancellation, decrements
 `Position.active_orders` exactly once, and closes the Order PDA exclusively to
 the original owner; the caller cannot receive the rent or released assets.
 
+### `close_filled_order`
+
+Permissionless cleanup for a Filled Order PDA. It requires both
+`remaining_quantity == 0` and `reserved_collateral == 0`, does not load or
+modify a Position, and closes the account exclusively to the recorded order
+owner. Open, Partial, and Cancelled orders are rejected.
+
 ## Market lifecycle
 
 ### `init_market`
@@ -226,6 +233,7 @@ handled. It closes the MarketVault to the selected recipient.
 | `create_order` | User | Reserves BUY collateral or SELL shares |
 | `cancel_order` | User | Releases and closes an active order |
 | `cleanup_order` | Any caller after lock/deadline | Releases a terminal order and closes it to owner |
+| `close_filled_order` | Any caller for a fully consumed order | Closes a Filled Order PDA to its recorded owner |
 | `init_market` | Config admin | Creates Open Market and vault |
 | `lock_market` | Authority | Freezes market |
 | `resolve_market_with_proof` | Resolver | CPI oracle resolution |

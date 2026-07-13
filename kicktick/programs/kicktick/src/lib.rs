@@ -105,6 +105,9 @@ pub mod kicktick {
     pub fn cleanup_order(ctx: Context<CleanupOrder>) -> Result<()> {
         instructions::order::cleanup_order_handler(ctx)
     }
+    pub fn close_filled_order(ctx: Context<CloseFilledOrder>) -> Result<()> {
+        instructions::order::close_filled_order_handler(ctx)
+    }
 
     pub fn settle_complete_set<'info>(
         ctx: Context<'info, SettleCompleteSet<'info>>,
