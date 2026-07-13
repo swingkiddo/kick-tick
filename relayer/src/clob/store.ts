@@ -1,9 +1,8 @@
 import Database from "better-sqlite3";
-import { mkdirSync } from "fs";
-import { dirname } from "path";
 import type { MarketRecord } from "../domain/markets";
 import type { MatchRecord } from "../domain/matches";
 import type { Fill, FillStatus } from "../domain/settlement/types";
+import { openClobDatabase } from "./persistence/database";
 import {
   FixtureCursor,
   CleanupActionType,
@@ -14,97 +13,6 @@ import {
   OrderStatus,
   StoredOrder,
 } from "./types";
-
-const MIGRATIONS: readonly string[] = [
-  `
-  CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS markets (
-    market TEXT PRIMARY KEY, fixture_id TEXT NOT NULL, market_type TEXT NOT NULL, market_seq TEXT NOT NULL,
-    outcome_count INTEGER NOT NULL, expires_at INTEGER NOT NULL, state TEXT NOT NULL,
-    chain_fill_sequence TEXT NOT NULL DEFAULT '0', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS orders (
-    id TEXT PRIMARY KEY, market TEXT NOT NULL REFERENCES markets(market), owner TEXT NOT NULL, signature TEXT NOT NULL,
-    version INTEGER NOT NULL, network TEXT NOT NULL, program_id TEXT NOT NULL, side TEXT NOT NULL,
-    outcome_index INTEGER NOT NULL, price_bps INTEGER NOT NULL, nonce TEXT NOT NULL, expires_at INTEGER NOT NULL,
-    original_quantity TEXT NOT NULL, remaining_quantity TEXT NOT NULL, pending_quantity TEXT NOT NULL DEFAULT '0',
-    status TEXT NOT NULL, priority_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-    payload_json TEXT NOT NULL
-  );
-  CREATE UNIQUE INDEX IF NOT EXISTS orders_owner_nonce ON orders(owner, nonce);
-  CREATE INDEX IF NOT EXISTS orders_book ON orders(market, outcome_index, side, status, price_bps, priority_at);
-  CREATE TABLE IF NOT EXISTS fills (
-    id TEXT PRIMARY KEY, market TEXT NOT NULL REFERENCES markets(market), market_sequence TEXT NOT NULL,
-    kind TEXT NOT NULL, maker_order_ids TEXT NOT NULL, taker_order_ids TEXT NOT NULL,
-    buyer TEXT, seller TEXT, outcome_index INTEGER, prices_bps TEXT NOT NULL, quantity TEXT NOT NULL,
-    status TEXT NOT NULL, tx_signature TEXT, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-  );
-  CREATE UNIQUE INDEX IF NOT EXISTS fills_market_sequence ON fills(market, market_sequence);
-  CREATE INDEX IF NOT EXISTS fills_pending ON fills(status, market);
-  CREATE TABLE IF NOT EXISTS nonces (
-    owner TEXT NOT NULL, nonce TEXT NOT NULL, kind TEXT NOT NULL, created_at INTEGER NOT NULL,
-    PRIMARY KEY(owner, nonce)
-  );`,
-  `
-  CREATE TABLE IF NOT EXISTS fixture_cursors (
-    fixture_id TEXT PRIMARY KEY,
-    last_seq INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS market_actions (
-    id TEXT PRIMARY KEY,
-    fixture_id TEXT NOT NULL,
-    market TEXT NOT NULL REFERENCES markets(market),
-    action_type TEXT NOT NULL,
-    payload_json TEXT NOT NULL,
-    status TEXT NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    error TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  );
-  CREATE UNIQUE INDEX IF NOT EXISTS market_actions_active_unique
-    ON market_actions(market, action_type)
-    WHERE status IN ('PENDING', 'RUNNING');
-  CREATE INDEX IF NOT EXISTS market_actions_pending
-    ON market_actions(status, fixture_id, created_at);
-  `,
-  `
-  CREATE TABLE IF NOT EXISTS matches (
-    fixture_id TEXT PRIMARY KEY,
-    match TEXT NOT NULL UNIQUE,
-    status TEXT NOT NULL,
-    home_team TEXT NOT NULL,
-    away_team TEXT NOT NULL,
-    competition_id INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    onchain_seen_at INTEGER NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS matches_status ON matches(status);
-  `,
-  `ALTER TABLE orders ADD COLUMN order_pda TEXT; ALTER TABLE orders ADD COLUMN create_tx_signature TEXT;`,
-  `
-  CREATE TABLE IF NOT EXISTS order_cleanup (
-    id TEXT PRIMARY KEY,
-    order_id TEXT NOT NULL REFERENCES orders(id),
-    order_pda TEXT NOT NULL,
-    market TEXT NOT NULL REFERENCES markets(market),
-    owner TEXT NOT NULL,
-    action_type TEXT NOT NULL,
-    status TEXT NOT NULL,
-    tx_signature TEXT,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    error TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  );
-  CREATE UNIQUE INDEX IF NOT EXISTS order_cleanup_active
-    ON order_cleanup(order_id, action_type)
-    WHERE status IN ('PENDING', 'RUNNING', 'FAILED');
-  CREATE INDEX IF NOT EXISTS order_cleanup_pending ON order_cleanup(status, market, created_at);
-  `,
-];
 
 type Row = Record<string, unknown>;
 const bigint = (value: unknown): bigint => BigInt(String(value));
@@ -179,12 +87,7 @@ export class ClobStore {
   readonly db: Database.Database;
 
   constructor(file: string) {
-    if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
-    this.db = new Database(file);
-    this.db.pragma("journal_mode = WAL");
-    this.db.pragma("foreign_keys = ON");
-    this.db.pragma("busy_timeout = 5000");
-    this.migrate();
+    this.db = openClobDatabase(file);
   }
 
   close(): void { this.db.close(); }
@@ -193,18 +96,6 @@ export class ClobStore {
     this.db.transaction(() => {
       this.db.exec("DELETE FROM order_cleanup; DELETE FROM market_actions; DELETE FROM fills; DELETE FROM orders; DELETE FROM nonces; DELETE FROM fixture_cursors; DELETE FROM markets; DELETE FROM matches;");
     })();
-  }
-
-  private migrate(): void {
-    this.db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)");
-    for (let index = 0; index < MIGRATIONS.length; index++) {
-      const version = index + 1;
-      if (this.db.prepare("SELECT 1 FROM schema_migrations WHERE version = ?").get(version)) continue;
-      this.db.transaction(() => {
-        this.db.exec(MIGRATIONS[index]);
-        this.db.prepare("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)").run(version, Date.now());
-      })();
-    }
   }
 
   upsertMarket(market: Omit<MarketRecord, "chain_fill_sequence" | "created_at" | "updated_at"> & { chain_fill_sequence?: bigint }): void {
@@ -447,6 +338,7 @@ export class ClobStore {
     })();
   }
 
+  /** Releases a fill only after its chain submission is known not to have landed. */
   releaseFill(id: string, error: string): void {
     this.db.transaction(() => {
       const fill = this.getFill(id);
