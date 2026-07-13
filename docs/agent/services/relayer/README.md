@@ -30,6 +30,10 @@ version error. When a market stops trading, the relayer durably records a
 cleanup intent for every remaining Open or Partial order, reconciles ambiguous
 fills first, submits permissionless `cleanup_order`, and publishes `CANCELLED`
 only after the Order PDA is confirmed absent.
+Confirmed Filled orders use a separate durable cleanup intent. The relayer
+submits `close_filled_order`, keeps the local order status `FILLED`, and marks
+the cleanup confirmed only after the Order PDA is absent, including after an
+ambiguous transaction or process restart.
 
 The current runtime always starts the full recovery, TxLINE authentication,
 fixture ingestion, SSE, lifecycle, cleanup, and scheduler path. `TEST_MODE=true`

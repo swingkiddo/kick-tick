@@ -29,6 +29,19 @@ export class FillGateway {
         .transaction(),
     );
   }
+  async closeFilledOrder(order: StoredOrder): Promise<string> {
+    const owner = new PublicKey(order.owner);
+    return this.context.send(
+      (this.context.program.methods as any)
+        .closeFilledOrder()
+        .accountsStrict({
+          caller: this.context.walletPublicKey,
+          owner,
+          order: new PublicKey(order.order_pda),
+        })
+        .transaction(),
+    );
+  }
   async settleClobFill(
     fill: Fill,
     buyerOrder: string,

@@ -36,8 +36,8 @@ export function bootstrapInfrastructure(config: Config): RelayerInfrastructure {
   const anchorClient = new AnchorClient(config);
   const clobStore = new ClobStore(config.clobDbPath);
   const matchingEngine = new MatchingEngine(clobStore);
-  const fillSettlement = new FillSettlementQueue(clobStore, anchorClient);
   const orderCleanup = new OrderCleanupProcessor(clobStore, anchorClient);
+  const fillSettlement = new FillSettlementQueue(clobStore, anchorClient);
   const clobLifecycle = new ClobLifecycle(clobStore, {
     lock: (market) => anchorClient.lockMarket(market.market).then(() => undefined),
     getState: (market) => anchorClient.getMarketState(market.market),
@@ -55,6 +55,12 @@ export function bootstrapInfrastructure(config: Config): RelayerInfrastructure {
 
   fillSettlement.on("confirmed", fill => {
     if (!fill) return;
+    try {
+      orderCleanup.enqueueFilled(fill.market);
+      void orderCleanup.processPending(fill.market).catch(() => undefined);
+    } catch {
+      // The periodic durable cleanup pass retries after surfacing inconsistent local state.
+    }
     clobWsApi.publishMarket(fill.market);
     const market = clobStore.getMarket(fill.market);
     if (!market || market.state !== "OPEN") return;

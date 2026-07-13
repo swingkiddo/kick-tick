@@ -42,7 +42,12 @@ export class RelayerScheduler {
       fillSettlement.reconcileAndRetry().catch(error => console.warn("Periodic fill reconciliation failed:", error instanceof Error ? error.message : error));
     }, 5_000));
     this.timers.push(setInterval(() => {
-      orderCleanup.processPending().catch(error => console.warn("Order cleanup failed:", error instanceof Error ? error.message : error));
+      try {
+        orderCleanup.enqueueFilled();
+        orderCleanup.processPending().catch(error => console.warn("Order cleanup failed:", error instanceof Error ? error.message : error));
+      } catch (error) {
+        console.warn("Order cleanup enqueue failed:", error instanceof Error ? error.message : error);
+      }
     }, 5_000));
     this.timers.push(setInterval(() => {
       for (const matchState of fixtureWatcher.getAllFixtures()) {

@@ -63,6 +63,7 @@ export class AnchorClient {
   getPositionActiveOrders(market: string, owner: string): Promise<number | undefined> { return this.accounts.getPositionActiveOrders(market, owner); }
   orderExists(order: string): Promise<boolean> { return this.accounts.orderExists(order); }
   cleanupOrder(order: StoredOrder): Promise<string> { return this.fills.cleanupOrder(order); }
+  closeFilledOrder(order: StoredOrder): Promise<string> { return this.fills.closeFilledOrder(order); }
   settleClobFill(fill: Fill, buyerOrder: string, sellerOrder: string): Promise<string> { return this.fills.settleClobFill(fill, buyerOrder, sellerOrder); }
   settleCompleteSetFill(fill: Fill, orders: StoredOrder[]): Promise<string> { return this.fills.settleCompleteSetFill(fill, orders); }
 }

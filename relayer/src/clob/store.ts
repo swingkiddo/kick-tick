@@ -210,6 +210,14 @@ export class ClobStore {
     return rows.map(asOrder);
   }
 
+  listFilledOrders(market?: string): StoredOrder[] {
+    const query = market
+      ? this.db.prepare("SELECT * FROM orders WHERE market = ? AND status = 'FILLED' ORDER BY updated_at, id")
+      : this.db.prepare("SELECT * FROM orders WHERE status = 'FILLED' ORDER BY updated_at, id");
+    const rows = (market ? query.all(market) : query.all()) as Row[];
+    return rows.map(asOrder);
+  }
+
   /** Orders that still count as active on chain, including durable cleanup in flight. */
   listActiveOnChainOrders(): StoredOrder[] {
     return (this.db.prepare("SELECT * FROM orders WHERE status IN ('OPEN','PARTIAL','CLEANUP_PENDING') ORDER BY market,owner,priority_at,id").all() as Row[]).map(asOrder);
@@ -238,7 +246,9 @@ export class ClobStore {
         VALUES (?,?,?,?,?,?,'PENDING',0,?,?) ON CONFLICT(id) DO NOTHING`).run(
         id, order.id, order.order_pda, order.market, order.owner, actionType, now, now,
       );
-      this.db.prepare("UPDATE orders SET status=?, updated_at=? WHERE id=? AND status IN ('OPEN','PARTIAL')").run(pendingStatus, now, order.id);
+      if (actionType === "MARKET_TERMINAL") {
+        this.db.prepare("UPDATE orders SET status=?, updated_at=? WHERE id=? AND status IN ('OPEN','PARTIAL')").run(pendingStatus, now, order.id);
+      }
     })();
     return this.getCleanupIntent(id)!;
   }
@@ -264,7 +274,7 @@ export class ClobStore {
     this.db.transaction(() => {
       const intent = this.getCleanupIntent(id);
       if (!intent || intent.status === "CONFIRMED") return;
-      const orderStatus: OrderStatus = "CANCELLED";
+      const orderStatus: OrderStatus = intent.action_type === "FILLED" ? "FILLED" : "CANCELLED";
       this.db.prepare("UPDATE order_cleanup SET status='CONFIRMED',tx_signature=COALESCE(?,tx_signature),error=NULL,updated_at=? WHERE id=?").run(signature ?? null, Date.now(), id);
       this.db.prepare("UPDATE orders SET status=?,pending_quantity='0',updated_at=? WHERE id=?").run(orderStatus, Date.now(), intent.order_id);
     })();

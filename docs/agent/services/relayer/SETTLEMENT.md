@@ -34,7 +34,8 @@ FillSettlementQueue.submit(fill)
   │     └── direct fills settle buyer/seller positions
   ├── anchor-client.settleCompleteSetFill(fill, orders sorted by outcome)
   │     └── complete-set fills settle exactly two binary outcomes
-  └── confirmFill / markFillSubmitted
+  ├── confirmFill / markFillSubmitted
+  └── durably enqueue close_filled_order for every newly Filled order
 ```
 
 When a relayer restarts, it reloads `MATCHED` and `SUBMITTED` fills from SQLite, compares them to on-chain `fillSequence`, and either confirms the fill or retries the queue.
@@ -55,6 +56,12 @@ MATCHED → SUBMITTED → CONFIRMED
 ```
 
 `UNKNOWN` must keep the reservation. It is not safe to release or resubmit until signature status and the on-chain market `fillSequence` have been checked.
+
+After a fill is confirmed locally, each fully consumed order receives a
+durable `FILLED` cleanup intent. The relayer submits `close_filled_order` and
+confirms the intent only after the Order PDA is absent. On restart, absence is
+treated as proof that an ambiguous cleanup landed, so the instruction is not
+submitted twice and the local order remains `FILLED`.
 
 ## 2) Market resolution
 
@@ -242,6 +249,7 @@ Config has `finality_delay = 0`, so confirmation is immediate after resolution.
 | Other proof/auth/network error | Fail fast and preserve the durable lifecycle action for diagnosis/recovery |
 | Ambiguous fill before cleanup | Compare `Market.fill_sequence`; confirm a landed fill or release only after the market is confirmed non-tradable |
 | Ambiguous order cleanup | Keep `CLEANUP_PENDING`; confirm Order PDA absence before marking the local order `CANCELLED` |
+| Ambiguous Filled-order cleanup | Keep the durable `FILLED` cleanup intent pending; confirm Order PDA absence without changing the local `FILLED` status |
 
 ## Current limitations
 

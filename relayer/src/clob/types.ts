@@ -60,7 +60,7 @@ export interface StoredOrder extends OrderPayload {
   updated_at: number;
 }
 
-export type CleanupActionType = "MARKET_TERMINAL";
+export type CleanupActionType = "MARKET_TERMINAL" | "FILLED";
 export type CleanupStatus = "PENDING" | "RUNNING" | "CONFIRMED" | "FAILED";
 
 export interface CleanupIntent {

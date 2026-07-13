@@ -103,6 +103,7 @@ export async function runRelayer(): Promise<void> {
       console.warn(`  CLOB recovery deferred: ${error instanceof Error ? error.message : error}`);
     }
     try {
+      orderCleanup.enqueueFilled();
       const cleanupMarkets = new Set([
         ...clobStore.listMarkets(["LOCKING", "LOCKED", "RESOLVED_PENDING", "RESOLVED", "VOIDED"]).map(market => market.market),
         ...clobStore.listCleanupIntents().map(intent => intent.market),

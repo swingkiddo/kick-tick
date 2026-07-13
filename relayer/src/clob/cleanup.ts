@@ -3,6 +3,7 @@ import type { CleanupIntent, StoredOrder } from "./types";
 
 export interface OrderCleanupClient {
   cleanupOrder(order: StoredOrder): Promise<string>;
+  closeFilledOrder(order: StoredOrder): Promise<string>;
   orderExists(orderPda: string): Promise<boolean>;
 }
 
@@ -15,6 +16,15 @@ export class OrderCleanupProcessor {
     const unresolved = orders.find(order => order.pending_quantity !== 0n);
     if (unresolved) throw new Error(`order ${unresolved.id} still has pending fill quantity ${unresolved.pending_quantity}`);
     return orders.map(order => this.store.createCleanupIntent(order, "MARKET_TERMINAL"));
+  }
+
+  enqueueFilled(market?: string): CleanupIntent[] {
+    const orders = this.store.listFilledOrders(market);
+    const inconsistent = orders.find(order => order.remaining_quantity !== 0n || order.pending_quantity !== 0n);
+    if (inconsistent) {
+      throw new Error(`filled order ${inconsistent.id} still has remaining or pending quantity`);
+    }
+    return orders.map(order => this.store.createCleanupIntent(order, "FILLED"));
   }
 
   async processPending(market?: string): Promise<void> {
@@ -46,7 +56,12 @@ export class OrderCleanupProcessor {
         this.store.confirmCleanup(intent.id);
         return;
       }
-      const signature = await this.chain.cleanupOrder(order);
+      if (intent.action_type === "FILLED" && order.status !== "FILLED") {
+        throw new Error(`filled-order cleanup ${intent.id} refers to ${order.status} order ${order.id}`);
+      }
+      const signature = intent.action_type === "FILLED"
+        ? await this.chain.closeFilledOrder(order)
+        : await this.chain.cleanupOrder(order);
       if (await this.chain.orderExists(intent.order_pda)) {
         throw new Error(`order ${intent.order_pda} still exists after confirmed cleanup ${signature}`);
       }
