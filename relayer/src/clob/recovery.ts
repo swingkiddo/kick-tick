@@ -4,13 +4,22 @@ import { MatchingEngine } from "./matching-engine";
 export interface ChainFillReader {
   /** Returns the next fill sequence expected by the market account. */
   getNextFillSequence(market: string): Promise<bigint>;
+  /** Reads the strict current Position layout; undefined means the PDA is absent. */
+  getPositionActiveOrders(market: string, owner: string): Promise<number | undefined>;
+}
+
+export interface ActiveOrderMismatch {
+  market: string;
+  owner: string;
+  local: number;
+  onChain: number | undefined;
 }
 
 /** Restores books and makes ambiguous submissions explicit instead of replaying them blindly. */
 export class ClobRecovery {
   constructor(private readonly store: ClobStore, private readonly engine: MatchingEngine) {}
 
-  async recover(chain: ChainFillReader): Promise<{ restored_orders: number; confirmed_fills: string[]; retry_fills: string[] }> {
+  async recover(chain: ChainFillReader): Promise<{ restored_orders: number; confirmed_fills: string[]; retry_fills: string[]; active_order_mismatches: ActiveOrderMismatch[] }> {
     const restored_orders = this.engine.reconstruct().size;
     const confirmed_fills: string[] = [];
     const retry_fills: string[] = [];
@@ -35,6 +44,18 @@ export class ClobRecovery {
         retry_fills.push(fill.id);
       }
     }
-    return { restored_orders, confirmed_fills, retry_fills };
+    const active_order_mismatches: ActiveOrderMismatch[] = [];
+    const counts = new Map<string, { market: string; owner: string; local: number }>();
+    for (const order of this.store.listActiveOnChainOrders()) {
+      const key = `${order.market}:${order.owner}`;
+      const entry = counts.get(key) ?? { market: order.market, owner: order.owner, local: 0 };
+      entry.local += 1;
+      counts.set(key, entry);
+    }
+    for (const entry of counts.values()) {
+      const onChain = await chain.getPositionActiveOrders(entry.market, entry.owner);
+      if (onChain !== entry.local) active_order_mismatches.push({ ...entry, onChain });
+    }
+    return { restored_orders, confirmed_fills, retry_fills, active_order_mismatches };
   }
 }

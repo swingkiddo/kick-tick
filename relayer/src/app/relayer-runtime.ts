@@ -87,7 +87,10 @@ export async function runRelayer(): Promise<void> {
   if (!clobOnlyMode) {
     try {
       const recovery = await new ClobRecovery(clobStore, matchingEngine).recover(anchorClient);
-      console.log(`  CLOB recovery: ${recovery.restored_orders} books, ${recovery.confirmed_fills.length} confirmed, ${recovery.retry_fills.length} pending`);
+      console.log(`  CLOB recovery: ${recovery.restored_orders} books, ${recovery.confirmed_fills.length} confirmed, ${recovery.retry_fills.length} pending, ${recovery.active_order_mismatches.length} position mismatches`);
+      for (const mismatch of recovery.active_order_mismatches) {
+        console.warn(`  Position active-order mismatch ${mismatch.market}/${mismatch.owner}: local=${mismatch.local}, on-chain=${mismatch.onChain ?? "missing"}`);
+      }
       for (const fillId of recovery.retry_fills) {
         const fill = clobStore.getFill(fillId);
         if (fill) {

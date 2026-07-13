@@ -210,6 +210,11 @@ export class ClobStore {
     return rows.map(asOrder);
   }
 
+  /** Orders that still count as active on chain, including durable cleanup in flight. */
+  listActiveOnChainOrders(): StoredOrder[] {
+    return (this.db.prepare("SELECT * FROM orders WHERE status IN ('OPEN','PARTIAL','CANCEL_PENDING') ORDER BY market,owner,priority_at,id").all() as Row[]).map(asOrder);
+  }
+
   listOwnerOrders(owner: string, market?: string): StoredOrder[] {
     const rows = market
       ? this.db.prepare("SELECT * FROM orders WHERE owner = ? AND market = ? ORDER BY created_at DESC").all(owner, market)

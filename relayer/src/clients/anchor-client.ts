@@ -10,7 +10,7 @@ import { AccountReader } from "../infrastructure/solana/account-reader";
 import { MarketGateway } from "../infrastructure/solana/market-gateway";
 import { FillGateway } from "../infrastructure/solana/fill-gateway";
 
-export { AnchorClientError } from "../infrastructure/solana/errors";
+export { AnchorClientError, PositionLayoutVersionError } from "../infrastructure/solana/errors";
 export type { SettleProofArgs, Comparison, BinaryExpression } from "../infrastructure/solana/type-mapper";
 export { MarketType } from "../domain/markets";
 export type { MarketOutcome } from "../domain/markets";
@@ -60,6 +60,7 @@ export class AnchorClient {
   getMarketState(address: string): Promise<MarketRecord["state"]> { return this.accounts.getMarketState(address); }
   getMarketParams(address: string): Promise<{ period: number; baselineA: number; baselineB: number }> { return this.accounts.getMarketParams(address); }
   getNextFillSequence(market: string): Promise<bigint> { return this.accounts.getNextFillSequence(market); }
+  getPositionActiveOrders(market: string, owner: string): Promise<number | undefined> { return this.accounts.getPositionActiveOrders(market, owner); }
   orderExists(order: string): Promise<boolean> { return this.accounts.orderExists(order); }
   cancelOrderAfterLock(order: StoredOrder): Promise<string> { return this.fills.cancelOrderAfterLock(order); }
   settleClobFill(fill: Fill, buyerOrder: string, sellerOrder: string): Promise<string> { return this.fills.settleClobFill(fill, buyerOrder, sellerOrder); }

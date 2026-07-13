@@ -130,6 +130,9 @@ interval between requests and defaults to 750 ms.
 - Solana is checked before retrying ambiguous fill or lifecycle work.
 - Fill reconciliation compares transaction status with on-chain
   `Market.fill_sequence`.
+- Position reconciliation decodes the strict 126-byte account layout and
+  compares `active_orders` with locally known Open, Partial, and
+  cancellation-pending orders for each market/owner pair.
 - An ambiguous transaction keeps its reservation until chain state proves the
   fill failed.
 - Local lifecycle state is not advanced before the corresponding on-chain

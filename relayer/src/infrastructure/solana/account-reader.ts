@@ -1,9 +1,39 @@
 import { PublicKey } from "@solana/web3.js";
 import type { MarketRecord } from "../../domain/markets";
 import type { OnChainMatch } from "../../domain/matches";
-import { AnchorClientError } from "./errors";
+import { AnchorClientError, PositionLayoutVersionError } from "./errors";
 import type { SolanaContext } from "./context";
 import type { PdaFactory } from "./pda-factory";
+
+const POSITION_ACCOUNT_LENGTH = 126;
+const POSITION_DISCRIMINATOR = Buffer.from([170, 188, 143, 228, 122, 64, 247, 208]);
+
+export interface OnChainPosition {
+  owner: PublicKey;
+  market: PublicKey;
+  shares: readonly bigint[];
+  lockedShares: readonly bigint[];
+  activeOrders: number;
+  claimed: boolean;
+  bump: number;
+}
+
+export function decodePositionAccount(data: Buffer): OnChainPosition {
+  if (data.length !== POSITION_ACCOUNT_LENGTH) throw new PositionLayoutVersionError(data.length);
+  if (!data.subarray(0, 8).equals(POSITION_DISCRIMINATOR)) {
+    throw new AnchorClientError("invalid Position account discriminator");
+  }
+  const readU64 = (offset: number): bigint => data.readBigUInt64LE(offset);
+  return {
+    owner: new PublicKey(data.subarray(8, 40)),
+    market: new PublicKey(data.subarray(40, 72)),
+    shares: [readU64(72), readU64(80), readU64(88)],
+    lockedShares: [readU64(96), readU64(104), readU64(112)],
+    activeOrders: data.readUInt32LE(120),
+    claimed: data[124] === 1,
+    bump: data[125],
+  };
+}
 
 export class AccountReader {
   constructor(private readonly context: SolanaContext, private readonly pdas: PdaFactory) {}
@@ -33,6 +63,21 @@ export class AccountReader {
   async getNextFillSequence(market: string): Promise<bigint> {
     const account = await (this.context.program.account as any).market.fetch(new PublicKey(market));
     return BigInt(account.fillSequence?.toString?.() ?? account.fill_sequence?.toString?.() ?? "0");
+  }
+  async getPosition(market: string, owner: string): Promise<OnChainPosition | undefined> {
+    const marketKey = new PublicKey(market);
+    const ownerKey = new PublicKey(owner);
+    const address = this.pdas.position(marketKey, ownerKey)[0];
+    const info = await this.context.connection.getAccountInfo(address, "confirmed");
+    if (!info) return undefined;
+    const position = decodePositionAccount(info.data);
+    if (!position.market.equals(marketKey) || !position.owner.equals(ownerKey)) {
+      throw new AnchorClientError(`Position ${address.toBase58()} does not match requested market and owner`);
+    }
+    return position;
+  }
+  async getPositionActiveOrders(market: string, owner: string): Promise<number | undefined> {
+    return (await this.getPosition(market, owner))?.activeOrders;
   }
   async orderExists(order: string): Promise<boolean> { return (await this.context.connection.getAccountInfo(new PublicKey(order), "confirmed")) !== null; }
 }

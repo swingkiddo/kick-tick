@@ -23,6 +23,10 @@ Use `CLOB_DB_PATH` to select the database location. `./scripts/run.sh relayer` p
 The current CLOB intake and settlement path is binary-only. It decodes the
 reserve-aware 110-byte Order PDA layout, reports ceil-based BUY reserves, and
 submits complementary complete-set orders in YES/NO outcome order.
+Recovery also decodes only the 126-byte Position layout, reconciles its
+`active_orders` counter against locally active on-chain orders, reports any
+count mismatch, and rejects stale Position bytes with an explicit layout
+version error.
 
 The current runtime always starts the full recovery, TxLINE authentication,
 fixture ingestion, SSE, lifecycle, cleanup, and scheduler path. `TEST_MODE=true`
