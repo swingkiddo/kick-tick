@@ -205,8 +205,9 @@ unsolicited deposit as a new complete set.
 Required verification: assert the inequality after split/MINT, merge, claims,
 void payouts, unsolicited transfers, terminal dust sweep, and vault close.
 
-Current gap: the program tracks accounted collateral, but terminal close
-requires an absolutely empty vault, so unsolicited transfers can block cleanup.
+Terminal cleanup may transfer the unaccounted surplus only after
+`open_positions == 0`; `close_market_vault` performs that sweep and closes the
+vault atomically. Unsolicited transfers therefore cannot block cleanup.
 
 ### KT-INV-CLAIM-001 — Claims cannot exceed complete-set backing
 

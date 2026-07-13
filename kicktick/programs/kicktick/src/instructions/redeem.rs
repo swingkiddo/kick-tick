@@ -45,13 +45,17 @@ pub struct CloseMarketVault<'info> {
     pub authority: Signer<'info>,
     #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.admin == authority.key() @ KickTickError::Unauthorized)]
     pub config: Account<'info, Config>,
-    #[account(seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
+    #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
     pub market: Account<'info, Market>,
     #[account(mut, seeds = [SEED_MARKET_VAULT, market.key().as_ref()], bump = market.vault_bump,
         token::mint = collateral_mint, token::authority = market, token::token_program = token_program)]
     pub market_vault: Account<'info, TokenAccount>,
     #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)] pub collateral_mint: Account<'info, Mint>,
     #[account(address = config.collateral_token_program @ KickTickError::InvalidCollateralTokenProgram)] pub token_program: Program<'info, Token>,
+    #[account(mut,
+        constraint = dust_recipient.mint == config.collateral_mint @ KickTickError::InvalidDustRecipient,
+        constraint = dust_recipient.owner == config.dust_recipient @ KickTickError::InvalidDustRecipient)]
+    pub dust_recipient: Account<'info, TokenAccount>,
     #[account(mut)]
     pub recipient: SystemAccount<'info>,
 }
@@ -178,12 +182,35 @@ pub fn close_market_vault_handler(ctx: Context<CloseMarketVault>) -> Result<()> 
         ctx.accounts.market.open_positions == 0,
         KickTickError::MarketNotTerminal
     );
-    require!(ctx.accounts.market_vault.amount == 0, KickTickError::NonZeroVaultBalance);
+    let amount = terminal_sweep_amount(
+        ctx.accounts.market.status,
+        ctx.accounts.market.open_positions,
+        ctx.accounts.market.collateral,
+        ctx.accounts.market_vault.amount,
+    )?;
     let fixture = ctx.accounts.market.fixture_id.to_le_bytes();
     let market_type = [ctx.accounts.market.market_type as u8];
     let seq = ctx.accounts.market.market_seq.to_le_bytes();
     let bump = [ctx.accounts.market.bump];
     let seeds: &[&[u8]] = &[SEED_MARKET, &fixture, &market_type, &seq, &bump];
+    if amount > 0 {
+        transfer_market_balance(
+            &ctx.accounts.market,
+            ctx.accounts.market.to_account_info(),
+            ctx.accounts.market_vault.to_account_info(),
+            ctx.accounts.dust_recipient.to_account_info(),
+            ctx.accounts.token_program.to_account_info(),
+            ctx.accounts.collateral_mint.to_account_info(),
+            ctx.accounts.config.collateral_decimals,
+            amount,
+        )?;
+        ctx.accounts.market.collateral = 0;
+        emit!(crate::TerminalDustSwept {
+            market: ctx.accounts.market.key(),
+            recipient: ctx.accounts.dust_recipient.key(),
+            amount,
+        });
+    }
     token::close_account(CpiContext::new_with_signer(ctx.accounts.token_program.key(), CloseAccount {
         account: ctx.accounts.market_vault.to_account_info(), destination: ctx.accounts.recipient.to_account_info(),
         authority: ctx.accounts.market.to_account_info(),
@@ -191,18 +218,18 @@ pub fn close_market_vault_handler(ctx: Context<CloseMarketVault>) -> Result<()> 
 }
 
 pub fn sweep_terminal_dust_handler(ctx: Context<SweepTerminalDust>) -> Result<()> {
-    let market_authority = ctx.accounts.market.to_account_info();
     let market = &mut ctx.accounts.market;
-    let amount = terminal_dust_amount(market.status, market.open_positions, market.collateral)?;
+    let amount = terminal_sweep_amount(
+        market.status,
+        market.open_positions,
+        market.collateral,
+        ctx.accounts.market_vault.amount,
+    )?;
 
-    // `collateral` is the accounted liability.  Claims reduce it, so after the
-    // last position is finalized it is exactly the accumulated void-rounding
-    // dust.  Do not use the token account balance: unsolicited transfers are
-    // outside this policy and are handled by the terminal cleanup work.
     if amount > 0 {
         transfer_market_balance(
             market,
-            market_authority,
+            market.to_account_info(),
             ctx.accounts.market_vault.to_account_info(),
             ctx.accounts.dust_recipient.to_account_info(),
             ctx.accounts.token_program.to_account_info(),
@@ -220,10 +247,16 @@ pub fn sweep_terminal_dust_handler(ctx: Context<SweepTerminalDust>) -> Result<()
     Ok(())
 }
 
-fn terminal_dust_amount(status: MarketStatus, open_positions: u64, collateral: u64) -> Result<u64> {
-    require!(status == MarketStatus::Voided, KickTickError::MarketNotTerminal);
+fn terminal_sweep_amount(
+    status: MarketStatus,
+    open_positions: u64,
+    collateral: u64,
+    vault_amount: u64,
+) -> Result<u64> {
+    require!(matches!(status, MarketStatus::Resolved | MarketStatus::Voided), KickTickError::MarketNotTerminal);
     require!(open_positions == 0, KickTickError::DustNotTerminal);
-    Ok(collateral)
+    require!(vault_amount >= collateral, KickTickError::CollateralCustodyMismatch);
+    Ok(vault_amount)
 }
 
 fn payout_for(shares: u64, bps: u16) -> Result<u64> {
@@ -254,7 +287,7 @@ fn transfer_market_balance<'info>(
 #[cfg(test)]
 mod tests {
     use super::{
-        payout_for, terminal_dust_amount, validate_position_for_claim,
+        payout_for, terminal_sweep_amount, validate_position_for_claim,
         validate_position_for_cleanup, validate_position_is_unlocked,
     };
     use crate::state::{MarketStatus, Position};
@@ -322,14 +355,16 @@ mod tests {
 
     #[test]
     fn terminal_dust_requires_finalized_positions() {
-        assert!(terminal_dust_amount(MarketStatus::Voided, 1, 7).is_err());
-        assert_eq!(terminal_dust_amount(MarketStatus::Voided, 0, 7).unwrap(), 7);
+        assert!(terminal_sweep_amount(MarketStatus::Voided, 1, 7, 7).is_err());
+        assert_eq!(terminal_sweep_amount(MarketStatus::Voided, 0, 7, 7).unwrap(), 7);
     }
 
     #[test]
-    fn repeated_terminal_sweep_has_no_remaining_accounted_dust() {
-        let first = terminal_dust_amount(MarketStatus::Voided, 0, 7).unwrap();
-        assert_eq!(terminal_dust_amount(MarketStatus::Voided, 0, 0).unwrap(), 0);
-        assert_eq!(first, 7);
+    fn terminal_sweep_includes_unsolicited_surplus_but_not_before_finality() {
+        assert_eq!(terminal_sweep_amount(MarketStatus::Voided, 0, 7, 11).unwrap(), 11);
+        assert_eq!(terminal_sweep_amount(MarketStatus::Resolved, 0, 0, 9).unwrap(), 9);
+        assert!(terminal_sweep_amount(MarketStatus::Open, 0, 0, 9).is_err());
+        assert!(terminal_sweep_amount(MarketStatus::Voided, 0, 12, 11).is_err());
+        assert_eq!(terminal_sweep_amount(MarketStatus::Voided, 0, 0, 0).unwrap(), 0);
     }
 }

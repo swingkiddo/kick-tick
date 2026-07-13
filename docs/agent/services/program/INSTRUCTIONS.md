@@ -218,15 +218,18 @@ Position, decrements `open_positions`, and returns rent to the Position owner.
 ### `close_market_vault`
 
 Admin-only final cleanup after the market is terminal and positions have been
-handled. It closes the MarketVault to the selected recipient.
+handled. It transfers the full remaining MarketVault balance to the configured
+dust recipient, then closes the vault atomically to the selected rent
+recipient.
 
 ### `sweep_terminal_dust`
 
-Permissionless terminal cleanup for a `Voided` market. It is available only
-after `open_positions == 0` and transfers the remaining accounted
-`Market.collateral` to a collateral token account owned by
-`Config.dust_recipient`. The raw vault balance is not used to calculate claims
-or dust. It emits `TerminalDustSwept`; a repeated call is a zero-amount no-op.
+Permissionless terminal cleanup for a terminal market. It is available only
+after `open_positions == 0` and transfers the full remaining MarketVault
+balance to a collateral token account owned by `Config.dust_recipient`.
+`Market.collateral` remains the authoritative claim liability, so unsolicited
+transfers never increase claims. It emits `TerminalDustSwept`; a repeated call
+is a zero-amount no-op.
 
 ## Public instruction summary
 

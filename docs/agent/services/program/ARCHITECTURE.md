@@ -116,10 +116,12 @@ Market
 `MarketVault` is an SPL token account holding market collateral, complete-set
 funds, and payout funds. Its authority is the Market PDA.
 
-For a void market, `sweep_terminal_dust` transfers the remaining accounted
-`Market.collateral` to a collateral token account owned by
-`Config.dust_recipient` after every Position is finalized. The raw vault
-balance is not used to calculate claims or protocol dust.
+After every Position is finalized, terminal cleanup transfers the full raw
+MarketVault balance (remaining accounted liability plus any unsolicited
+surplus) to a collateral token account owned by `Config.dust_recipient`.
+`Market.collateral` remains authoritative for claims and is never increased by
+direct token transfers. `close_market_vault` performs this sweep and closes
+the vault atomically.
 
 ## Position PDA
 
