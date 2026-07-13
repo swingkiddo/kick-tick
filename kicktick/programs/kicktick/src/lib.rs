@@ -10,6 +10,13 @@ pub mod errors;
 pub mod instructions;
 pub mod state;
 
+#[event]
+pub struct TerminalDustSwept {
+    pub market: Pubkey,
+    pub recipient: Pubkey,
+    pub amount: u64,
+}
+
 use instructions::*;
 use state::*;
 
@@ -151,6 +158,10 @@ pub mod kicktick {
 
     pub fn close_market_vault(ctx: Context<CloseMarketVault>) -> Result<()> {
         instructions::redeem::close_market_vault_handler(ctx)
+    }
+
+    pub fn sweep_terminal_dust(ctx: Context<SweepTerminalDust>) -> Result<()> {
+        instructions::redeem::sweep_terminal_dust_handler(ctx)
     }
 
     pub fn split(ctx: Context<Split>, amount: u64) -> Result<()> {

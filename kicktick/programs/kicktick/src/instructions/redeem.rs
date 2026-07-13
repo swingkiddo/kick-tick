@@ -56,6 +56,26 @@ pub struct CloseMarketVault<'info> {
     pub recipient: SystemAccount<'info>,
 }
 
+#[derive(Accounts)]
+pub struct SweepTerminalDust<'info> {
+    pub authority: Signer<'info>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
+    pub market: Account<'info, Market>,
+    #[account(mut, seeds = [SEED_MARKET_VAULT, market.key().as_ref()], bump = market.vault_bump,
+        token::mint = collateral_mint, token::authority = market, token::token_program = token_program)]
+    pub market_vault: Account<'info, TokenAccount>,
+    #[account(mut,
+        constraint = dust_recipient.mint == config.collateral_mint @ KickTickError::InvalidDustRecipient,
+        constraint = dust_recipient.owner == config.dust_recipient @ KickTickError::InvalidDustRecipient)]
+    pub dust_recipient: Account<'info, TokenAccount>,
+    #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)]
+    pub collateral_mint: Account<'info, Mint>,
+    #[account(address = config.collateral_token_program @ KickTickError::InvalidCollateralTokenProgram)]
+    pub token_program: Program<'info, Token>,
+}
+
 pub fn claim_handler(ctx: Context<Claim>) -> Result<()> {
     let market_authority = ctx.accounts.market.to_account_info();
     let market = &mut ctx.accounts.market;
@@ -170,6 +190,42 @@ pub fn close_market_vault_handler(ctx: Context<CloseMarketVault>) -> Result<()> 
     }, &[seeds]))
 }
 
+pub fn sweep_terminal_dust_handler(ctx: Context<SweepTerminalDust>) -> Result<()> {
+    let market_authority = ctx.accounts.market.to_account_info();
+    let market = &mut ctx.accounts.market;
+    let amount = terminal_dust_amount(market.status, market.open_positions, market.collateral)?;
+
+    // `collateral` is the accounted liability.  Claims reduce it, so after the
+    // last position is finalized it is exactly the accumulated void-rounding
+    // dust.  Do not use the token account balance: unsolicited transfers are
+    // outside this policy and are handled by the terminal cleanup work.
+    if amount > 0 {
+        transfer_market_balance(
+            market,
+            market_authority,
+            ctx.accounts.market_vault.to_account_info(),
+            ctx.accounts.dust_recipient.to_account_info(),
+            ctx.accounts.token_program.to_account_info(),
+            ctx.accounts.collateral_mint.to_account_info(),
+            ctx.accounts.config.collateral_decimals,
+            amount,
+        )?;
+        market.collateral = 0;
+    }
+    emit!(crate::TerminalDustSwept {
+        market: market.key(),
+        recipient: ctx.accounts.dust_recipient.key(),
+        amount,
+    });
+    Ok(())
+}
+
+fn terminal_dust_amount(status: MarketStatus, open_positions: u64, collateral: u64) -> Result<u64> {
+    require!(status == MarketStatus::Voided, KickTickError::MarketNotTerminal);
+    require!(open_positions == 0, KickTickError::DustNotTerminal);
+    Ok(collateral)
+}
+
 fn payout_for(shares: u64, bps: u16) -> Result<u64> {
     let payout = (shares as u128)
         .checked_mul(bps as u128)
@@ -198,10 +254,10 @@ fn transfer_market_balance<'info>(
 #[cfg(test)]
 mod tests {
     use super::{
-        payout_for, validate_position_for_claim, validate_position_for_cleanup,
-        validate_position_is_unlocked,
+        payout_for, terminal_dust_amount, validate_position_for_claim,
+        validate_position_for_cleanup, validate_position_is_unlocked,
     };
-    use crate::state::Position;
+    use crate::state::{MarketStatus, Position};
     use anchor_lang::prelude::Pubkey;
 
     fn position(active_orders: u32, locked_shares: [u64; 3], claimed: bool) -> Position {
@@ -249,5 +305,31 @@ mod tests {
     #[test]
     fn losing_position_has_a_valid_zero_payout() {
         assert_eq!(payout_for(0, 10_000).unwrap(), 0);
+    }
+
+    #[test]
+    fn void_claims_round_down_and_leave_terminal_dust() {
+        let claims = [
+            payout_for(1, 5_000).unwrap(),
+            payout_for(1, 5_000).unwrap(),
+            payout_for(3, 3_334).unwrap(),
+            payout_for(3, 3_333).unwrap(),
+            payout_for(3, 3_333).unwrap(),
+        ];
+        assert_eq!(claims, [0, 0, 1, 0, 0]);
+        assert_eq!(11u64 - claims.iter().sum::<u64>(), 10);
+    }
+
+    #[test]
+    fn terminal_dust_requires_finalized_positions() {
+        assert!(terminal_dust_amount(MarketStatus::Voided, 1, 7).is_err());
+        assert_eq!(terminal_dust_amount(MarketStatus::Voided, 0, 7).unwrap(), 7);
+    }
+
+    #[test]
+    fn repeated_terminal_sweep_has_no_remaining_accounted_dust() {
+        let first = terminal_dust_amount(MarketStatus::Voided, 0, 7).unwrap();
+        assert_eq!(terminal_dust_amount(MarketStatus::Voided, 0, 0).unwrap(), 0);
+        assert_eq!(first, 7);
     }
 }

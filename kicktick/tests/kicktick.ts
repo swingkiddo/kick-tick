@@ -59,6 +59,7 @@ describe('KickTick CLOB', () => {
       assert.ok(config.relayer.equals(provider.wallet.publicKey), 'relayer defaults to admin');
       assert.ok(config.txoracleProgramId.equals(TXORACLE_PROGRAM_ID));
       assert.ok(config.dailyScoresMerkleRoots.equals(DAILY_SCORES_MERKLE_ROOTS), 'oracle PDA is derived');
+      assert.ok(config.dustRecipient.equals(provider.wallet.publicKey), 'dust recipient defaults to admin');
     });
 
     it('set_relayer rotates relayer authority', async () => {

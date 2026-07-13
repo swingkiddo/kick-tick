@@ -43,6 +43,7 @@ pub fn init_config_handler(ctx: Context<InitConfig>) -> Result<()> {
     config.collateral_decimals = ctx.accounts.collateral_mint.decimals;
     config.collateral_token_program = ctx.accounts.token_program.key();
     config.bump = ctx.bumps.config;
+    config.dust_recipient = ctx.accounts.admin.key();
 
     Ok(())
 }

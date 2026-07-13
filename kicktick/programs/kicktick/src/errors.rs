@@ -161,6 +161,10 @@ pub enum KickTickError {
     CollateralCustodyMismatch,
     #[msg("Token vault must be empty before it can be closed")]
     NonZeroVaultBalance,
+    #[msg("Terminal void dust can only be swept after all positions are finalized")]
+    DustNotTerminal,
+    #[msg("Dust recipient token account is not configured for this Config")]
+    InvalidDustRecipient,
     #[msg("This instruction only supports binary YES/NO markets")]
     BinaryMarketOnly,
 }

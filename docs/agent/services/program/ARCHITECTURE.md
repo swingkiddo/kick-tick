@@ -33,7 +33,8 @@ Config
 ├── collateral_mint: Pubkey
 ├── collateral_decimals: u8
 ├── collateral_token_program: Pubkey
-└── bump: u8
+├── bump: u8
+└── dust_recipient: Pubkey
 ```
 
 `finality_delay` is retained for compatibility with the Config PDA already
@@ -114,6 +115,11 @@ Market
 
 `MarketVault` is an SPL token account holding market collateral, complete-set
 funds, and payout funds. Its authority is the Market PDA.
+
+For a void market, `sweep_terminal_dust` transfers the remaining accounted
+`Market.collateral` to a collateral token account owned by
+`Config.dust_recipient` after every Position is finalized. The raw vault
+balance is not used to calculate claims or protocol dust.
 
 ## Position PDA
 

@@ -13,8 +13,10 @@ pub struct Config {
     pub collateral_decimals: u8,
     pub collateral_token_program: Pubkey,
     pub bump: u8,
+    /// Owner of the configured collateral token account that receives terminal void dust.
+    pub dust_recipient: Pubkey,
 }
 
 impl Config {
-    pub const LEN: usize = 8 + 32 + 32 + 32 + 32 + 8 + 8 + 32 + 1 + 32 + 1;
+    pub const LEN: usize = 8 + 32 + 32 + 32 + 32 + 8 + 8 + 32 + 1 + 32 + 1 + 32;
 }
