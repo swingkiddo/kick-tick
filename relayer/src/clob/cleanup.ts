@@ -2,7 +2,7 @@ import { ClobStore } from "./store";
 import type { CleanupIntent, StoredOrder } from "./types";
 
 export interface OrderCleanupClient {
-  cancelOrderAfterLock(order: StoredOrder): Promise<string>;
+  cleanupOrder(order: StoredOrder): Promise<string>;
   orderExists(orderPda: string): Promise<boolean>;
 }
 
@@ -11,7 +11,10 @@ export class OrderCleanupProcessor {
   constructor(private readonly store: ClobStore, private readonly chain: OrderCleanupClient) {}
 
   enqueueMarket(market: string): CleanupIntent[] {
-    return this.store.listOpenOrders(market).map(order => this.store.createCleanupIntent(order, "CANCEL_AFTER_LOCK"));
+    const orders = this.store.listOpenOrders(market);
+    const unresolved = orders.find(order => order.pending_quantity !== 0n);
+    if (unresolved) throw new Error(`order ${unresolved.id} still has pending fill quantity ${unresolved.pending_quantity}`);
+    return orders.map(order => this.store.createCleanupIntent(order, "MARKET_TERMINAL"));
   }
 
   async processPending(market?: string): Promise<void> {
@@ -34,13 +37,16 @@ export class OrderCleanupProcessor {
     }
     this.store.markCleanupRunning(intent.id);
     try {
+      if (order.pending_quantity !== 0n) {
+        throw new Error(`order ${order.id} still has pending fill quantity ${order.pending_quantity}`);
+      }
       // Both program instructions close OrderAccount. Absence proves the release
       // already committed and makes restart recovery idempotent.
       if (!(await this.chain.orderExists(intent.order_pda))) {
         this.store.confirmCleanup(intent.id);
         return;
       }
-      const signature = await this.chain.cancelOrderAfterLock(order);
+      const signature = await this.chain.cleanupOrder(order);
       if (await this.chain.orderExists(intent.order_pda)) {
         throw new Error(`order ${intent.order_pda} still exists after confirmed cleanup ${signature}`);
       }

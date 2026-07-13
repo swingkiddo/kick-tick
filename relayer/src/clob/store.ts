@@ -212,7 +212,7 @@ export class ClobStore {
 
   /** Orders that still count as active on chain, including durable cleanup in flight. */
   listActiveOnChainOrders(): StoredOrder[] {
-    return (this.db.prepare("SELECT * FROM orders WHERE status IN ('OPEN','PARTIAL','CANCEL_PENDING') ORDER BY market,owner,priority_at,id").all() as Row[]).map(asOrder);
+    return (this.db.prepare("SELECT * FROM orders WHERE status IN ('OPEN','PARTIAL','CLEANUP_PENDING') ORDER BY market,owner,priority_at,id").all() as Row[]).map(asOrder);
   }
 
   listOwnerOrders(owner: string, market?: string): StoredOrder[] {
@@ -231,7 +231,7 @@ export class ClobStore {
 
   createCleanupIntent(order: StoredOrder, actionType: CleanupActionType): CleanupIntent {
     const id = `${actionType}:${order.order_pda}`;
-    const pendingStatus: OrderStatus = "CANCEL_PENDING";
+    const pendingStatus: OrderStatus = "CLEANUP_PENDING";
     const now = Date.now();
     this.db.transaction(() => {
       this.db.prepare(`INSERT INTO order_cleanup(id,order_id,order_pda,market,owner,action_type,status,attempts,created_at,updated_at)
@@ -375,8 +375,11 @@ export class ClobStore {
     return row ? asFill(row) : undefined;
   }
 
-  listPendingFills(): Fill[] {
-    return (this.db.prepare("SELECT * FROM fills WHERE status IN ('MATCHED','SUBMITTED','UNKNOWN','FAILED_RETRYABLE') ORDER BY market, market_sequence").all() as Row[]).map(asFill);
+  listPendingFills(market?: string): Fill[] {
+    const rows = market
+      ? this.db.prepare("SELECT * FROM fills WHERE market=? AND status IN ('MATCHED','SUBMITTED','UNKNOWN','FAILED_RETRYABLE') ORDER BY market_sequence").all(market)
+      : this.db.prepare("SELECT * FROM fills WHERE status IN ('MATCHED','SUBMITTED','UNKNOWN','FAILED_RETRYABLE') ORDER BY market, market_sequence").all();
+    return (rows as Row[]).map(asFill);
   }
 
   /** Returns the next contiguous sequence, or blocks matching behind an unresolved submission. */

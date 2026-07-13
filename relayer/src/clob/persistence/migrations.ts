@@ -188,4 +188,13 @@ export const MIGRATIONS: readonly Migration[] = [
         WHERE status IN ('PENDING', 'RUNNING', 'FAILED');
       CREATE INDEX order_cleanup_pending ON order_cleanup(status, market, created_at);`,
   },
+  {
+    version: 8,
+    name: "permissionless_market_terminal_cleanup",
+    sql: `
+      UPDATE orders SET status='CLEANUP_PENDING' WHERE status='CANCEL_PENDING';
+      UPDATE order_cleanup
+      SET id='MARKET_TERMINAL:' || order_pda, action_type='MARKET_TERMINAL'
+      WHERE action_type='CANCEL_AFTER_LOCK';`,
+  },
 ];

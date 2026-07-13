@@ -6,10 +6,16 @@ export interface MarketLocker {
   getState?(market: MarketRecord): Promise<MarketRecord["state"]>;
 }
 export interface MarketCleanup { enqueueMarket(market: string): unknown[]; processPending(market?: string): Promise<void>; }
+export interface MarketFillReconciler { reconcileMarketForCleanup(market: string): Promise<void>; }
 
 /** Durable market lifecycle guard. It prevents a restart from reopening or resolving a market twice. */
 export class ClobLifecycle {
-  constructor(private readonly store: ClobStore, private readonly locker?: MarketLocker, private readonly cleanup?: MarketCleanup) {}
+  constructor(
+    private readonly store: ClobStore,
+    private readonly locker?: MarketLocker,
+    private readonly cleanup?: MarketCleanup,
+    private readonly fills?: MarketFillReconciler,
+  ) {}
 
   open(market: Omit<MarketRecord, "chain_fill_sequence" | "created_at" | "updated_at">): void {
     const existing = this.store.getMarket(market.market);
@@ -28,7 +34,6 @@ export class ClobLifecycle {
   async lockAndCleanup(marketAddress: string): Promise<void> {
     const market = this.store.getMarket(marketAddress);
     if (!market) throw new Error(`unknown market ${marketAddress}`);
-    if (["RESOLVED_PENDING", "RESOLVED", "VOIDED"].includes(market.state)) return;
     if (market.state === "OPEN") this.beginLocking(marketAddress);
     let current = this.store.getMarket(marketAddress)!;
     if (current.state === "LOCKING") {
@@ -40,11 +45,12 @@ export class ClobLifecycle {
         await this.locker?.lock(current);
       }
     }
-    if (["RESOLVED_PENDING", "RESOLVED", "VOIDED"].includes(current.state)) return;
+    await this.fills?.reconcileMarketForCleanup(marketAddress);
     this.cleanup?.enqueueMarket(marketAddress);
     await this.cleanup?.processPending(marketAddress);
     if (this.store.listCleanupIntents(["PENDING", "RUNNING", "FAILED"], marketAddress).length) throw new Error(`market ${marketAddress} still has pending order cleanup`);
-    this.store.upsertMarket({ ...this.store.getMarket(marketAddress)!, state: "LOCKED" });
+    current = this.store.getMarket(marketAddress)!;
+    if (current.state === "LOCKING") this.store.upsertMarket({ ...current, state: "LOCKED" });
   }
 
   async freezeAndLock(marketAddress: string): Promise<void> {

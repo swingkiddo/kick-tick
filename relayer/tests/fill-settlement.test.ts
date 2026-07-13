@@ -43,6 +43,35 @@ describe("FillSettlementQueue recovery", () => {
     expect(store.getFill(candidate.id)?.status).to.equal("CONFIRMED");
     expect(store.getMarket("market-1")?.chain_fill_sequence).to.equal(1n);
   });
+
+  it("confirms an ambiguous fill that landed before terminal cleanup", async () => {
+    const candidate = fill();
+    store.reserveFill(candidate, new Map([["buy", candidate.quantity], ["sell", candidate.quantity]]));
+    store.markFillUnknown(candidate.id, "transport timeout");
+    const queue = new FillSettlementQueue(store, {
+      getNextFillSequence: async () => 1n,
+    } as unknown as ConstructorParameters<typeof FillSettlementQueue>[1]);
+
+    await queue.reconcileMarketForCleanup("market-1");
+
+    expect(store.getFill(candidate.id)?.status).to.equal("CONFIRMED");
+    expect(store.getOrder("buy")).to.include({ remaining_quantity: 900n, pending_quantity: 0n });
+  });
+
+  it("releases an ambiguous fill proven not to have landed before cleanup", async () => {
+    const candidate = fill();
+    store.reserveFill(candidate, new Map([["buy", candidate.quantity], ["sell", candidate.quantity]]));
+    store.markFillUnknown(candidate.id, "transport timeout");
+    const queue = new FillSettlementQueue(store, {
+      getNextFillSequence: async () => 0n,
+    } as unknown as ConstructorParameters<typeof FillSettlementQueue>[1]);
+
+    await queue.reconcileMarketForCleanup("market-1");
+
+    expect(store.getFill(candidate.id)?.status).to.equal("FAILED_FINAL");
+    expect(store.getOrder("buy")?.pending_quantity).to.equal(0n);
+    expect(store.getOrder("sell")?.pending_quantity).to.equal(0n);
+  });
 });
 
 function order(id: string, owner: string, side: StoredOrder["side"]): StoredOrder {
@@ -60,7 +89,6 @@ function order(id: string, owner: string, side: StoredOrder["side"]): StoredOrde
     price_bps: 5_000,
     quantity: "1000",
     nonce: id,
-    expires_at: 2_000_000_000,
     order_pda: `pda-${id}`,
     create_tx_signature: `create-${id}`,
     original_quantity: 1_000n,

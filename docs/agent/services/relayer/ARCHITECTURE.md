@@ -35,7 +35,7 @@ index.ts                         fatal-error boundary only
     ├── clob/matching-engine.ts  price-time matching
     ├── clob/settlement.ts       per-market serialized fill submission
     ├── clob/recovery.ts         order/fill restart reconciliation
-    ├── clob/cleanup.ts          durable market-terminal order cancellation
+    ├── clob/cleanup.ts          durable permissionless market-terminal order cleanup
     ├── clob/lifecycle.ts        intake freeze and locking
     ├── clob/ws-api.ts           wallet-authenticated CLOB protocol
     ├── clients/txline-client.ts TxLINE REST/SSE integration
@@ -59,7 +59,8 @@ are owned by focused modules under `infrastructure/solana/`.
 ```text
 1. `loadConfig()` from repository and relayer environment files.
 2. Construct transport, TxLINE, Solana, SQLite, CLOB, and settlement services.
-3. Recover CLOB orders/fills and process durable cleanup intents.
+3. Recover CLOB orders/fills, reconcile ambiguous fills, and process durable
+   cleanup intents only after each affected market is non-tradable.
 4. Reconcile markets left in `LOCKING` and pending lifecycle actions with Solana.
 5. Reconcile on-chain Match accounts and restore fixture cursors/market trackers.
 6. Authenticate TxLINE and provision an API token when needed.
@@ -132,9 +133,12 @@ interval between requests and defaults to 750 ms.
   `Market.fill_sequence`.
 - Position reconciliation decodes the strict 126-byte account layout and
   compares `active_orders` with locally known Open, Partial, and
-  cancellation-pending orders for each market/owner pair.
+  cleanup-pending orders for each market/owner pair.
 - An ambiguous transaction keeps its reservation until chain state proves the
   fill failed.
+- Market-terminal cleanup moves an order to `CLEANUP_PENDING` durably, but does
+  not publish `CANCELLED` until the Order PDA is confirmed absent. A restart
+  resumes the same intent without double release.
 - Local lifecycle state is not advanced before the corresponding on-chain
   transition is confirmed.
 

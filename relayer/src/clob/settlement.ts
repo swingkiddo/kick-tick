@@ -110,4 +110,21 @@ export class FillSettlementQueue extends EventEmitter {
     }));
     return result;
   }
+
+  /** Reconciles every ambiguous fill after the market is confirmed non-tradable. */
+  async reconcileMarketForCleanup(market: string): Promise<void> {
+    await this.drain(market);
+    for (const fill of this.store.listPendingFills(market)) {
+      const next = await this.anchor.getNextFillSequence(market);
+      if (next > fill.market_sequence) {
+        this.store.confirmFill(fill.id);
+      } else if (next === fill.market_sequence) {
+        this.store.cancelFill(fill.id, `fill ${fill.id} did not land before market-terminal cleanup`);
+      } else {
+        throw new Error(`market ${market} fill sequence regressed to ${next} before fill ${fill.id}`);
+      }
+    }
+    const unresolved = this.store.listPendingFills(market);
+    if (unresolved.length) throw new Error(`market ${market} still has ${unresolved.length} unresolved fill(s)`);
+  }
 }

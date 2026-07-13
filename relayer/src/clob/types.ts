@@ -5,7 +5,7 @@ export const MAX_PRICE_BPS = 9_900;
 export const MIN_TRADE_QUANTITY = 100n;
 
 export type OrderSide = "BUY" | "SELL";
-export type OrderStatus = "OPEN" | "PARTIAL" | "FILLED" | "CANCEL_PENDING" | "CANCELLED" | "FAILED" | "REJECTED";
+export type OrderStatus = "OPEN" | "PARTIAL" | "FILLED" | "CLEANUP_PENDING" | "CANCELLED" | "FAILED" | "REJECTED";
 export type { Fill, FillStatus } from "../domain/settlement/types";
 export type { MarketRecord, MarketState } from "../domain/markets";
 export type { MatchRecord } from "../domain/matches";
@@ -60,7 +60,7 @@ export interface StoredOrder extends OrderPayload {
   updated_at: number;
 }
 
-export type CleanupActionType = "CANCEL_AFTER_LOCK";
+export type CleanupActionType = "MARKET_TERMINAL";
 export type CleanupStatus = "PENDING" | "RUNNING" | "CONFIRMED" | "FAILED";
 
 export interface CleanupIntent {

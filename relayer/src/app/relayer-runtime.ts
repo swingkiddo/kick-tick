@@ -103,12 +103,18 @@ export async function runRelayer(): Promise<void> {
       console.warn(`  CLOB recovery deferred: ${error instanceof Error ? error.message : error}`);
     }
     try {
-      await orderCleanup.processPending();
-      for (const market of clobStore.listMarkets(["LOCKING"])) {
+      const cleanupMarkets = new Set([
+        ...clobStore.listMarkets(["LOCKING", "LOCKED", "RESOLVED_PENDING", "RESOLVED", "VOIDED"]).map(market => market.market),
+        ...clobStore.listCleanupIntents().map(intent => intent.market),
+      ]);
+      for (const marketAddress of cleanupMarkets) {
+        const market = clobStore.getMarket(marketAddress);
+        if (!market) continue;
         const chainState = await anchorClient.getMarketState(market.market);
         if (chainState !== "OPEN") clobLifecycle.reconcile(market.market, chainState);
         await clobLifecycle.lockAndCleanup(market.market);
       }
+      await orderCleanup.processPending();
     } catch (error) {
       console.warn(`  Order cleanup recovery deferred: ${error instanceof Error ? error.message : error}`);
     }

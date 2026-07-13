@@ -6,6 +6,7 @@ export interface ChainFillReader {
   getNextFillSequence(market: string): Promise<bigint>;
   /** Reads the strict current Position layout; undefined means the PDA is absent. */
   getPositionActiveOrders(market: string, owner: string): Promise<number | undefined>;
+  getMarketState?(market: string): Promise<"OPEN" | "LOCKING" | "LOCKED" | "RESOLVED_PENDING" | "RESOLVED" | "VOIDED">;
 }
 
 export interface ActiveOrderMismatch {
@@ -33,10 +34,11 @@ export class ClobRecovery {
       }
       const market = this.store.getMarket(fill.market);
       const nowSeconds = Math.floor(Date.now() / 1000);
-      if (!market || market.state !== "OPEN" || nowSeconds >= market.expires_at) {
+      const chainState = market && chain.getMarketState ? await chain.getMarketState(fill.market) : market?.state;
+      if (!market || (chainState !== undefined && chainState !== "OPEN") || nowSeconds >= market.expires_at) {
         const reason = !market
           ? `fill ${fill.id} cancelled during recovery: market is missing`
-          : `fill ${fill.id} cancelled during recovery: market is ${market.state}${nowSeconds >= market.expires_at ? " and expired" : ""}`;
+          : `fill ${fill.id} cancelled during recovery: market is ${chainState ?? market.state}${nowSeconds >= market.expires_at ? " and expired" : ""}`;
         this.store.cancelFill(fill.id, reason);
         continue;
       }

@@ -67,6 +67,11 @@ crank.executeTriggerActions([...])
   ├── stop new CLOB intake and drain matched fills
   ├── anchor-client.lockMarket()
   │     └── Solana tx: lock_market → Locked
+  ├── reconcile MATCHED/SUBMITTED/UNKNOWN fills against Market.fill_sequence
+  ├── durably enqueue every remaining Open/Partial order
+  ├── anchor-client.cleanupOrder()
+  │     └── Solana tx: permissionless cleanup_order → release + close to owner
+  ├── confirm every Order PDA is absent before publishing CANCELLED
   │
   ├── proof-gatherer.getStatKeysForMarket(marketType)
   │     returns the stat key(s) needed for the market
@@ -235,6 +240,8 @@ Config has `finality_delay = 0`, so confirmation is immediate after resolution.
 | Anchor error log | Parse for anchor error code, surface in status |
 | Proof record not merklized yet | Retry only `ProofNotReadyError` with bounded backoff |
 | Other proof/auth/network error | Fail fast and preserve the durable lifecycle action for diagnosis/recovery |
+| Ambiguous fill before cleanup | Compare `Market.fill_sequence`; confirm a landed fill or release only after the market is confirmed non-tradable |
+| Ambiguous order cleanup | Keep `CLEANUP_PENDING`; confirm Order PDA absence before marking the local order `CANCELLED` |
 
 ## Current limitations
 

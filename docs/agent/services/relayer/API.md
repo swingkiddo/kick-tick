@@ -166,7 +166,9 @@ The CLOB adapter emits `auth_challenge`, `authenticated`, `private_orders`,
 `market_update`, `orderbook`, `order_ack`, `order_rejected`,
 `order_cancelled`, and structured `error` messages. Order views include
 original, filled, remaining, and pending quantities, ceil-based BUY
-`reserved_cost`, and settlement status.
+`reserved_cost`, and settlement status. After a market stops trading, an order
+may remain `CLEANUP_PENDING` while its durable permissionless cleanup is being
+reconciled; it becomes `CANCELLED` only after the on-chain Order PDA is absent.
 
 ## Dev test control plane
 

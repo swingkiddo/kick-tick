@@ -41,7 +41,7 @@ export function bootstrapInfrastructure(config: Config): RelayerInfrastructure {
   const clobLifecycle = new ClobLifecycle(clobStore, {
     lock: (market) => anchorClient.lockMarket(market.market).then(() => undefined),
     getState: (market) => anchorClient.getMarketState(market.market),
-  }, orderCleanup);
+  }, orderCleanup, fillSettlement);
   const clobWsApi = new ClobWsApi(wsServer, clobStore, matchingEngine, {
     network: config.network,
     programId: config.kicktickProgramId.toBase58(),

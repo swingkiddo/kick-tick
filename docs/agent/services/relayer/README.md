@@ -26,7 +26,10 @@ submits complementary complete-set orders in YES/NO outcome order.
 Recovery also decodes only the 126-byte Position layout, reconciles its
 `active_orders` counter against locally active on-chain orders, reports any
 count mismatch, and rejects stale Position bytes with an explicit layout
-version error.
+version error. When a market stops trading, the relayer durably records a
+cleanup intent for every remaining Open or Partial order, reconciles ambiguous
+fills first, submits permissionless `cleanup_order`, and publishes `CANCELLED`
+only after the Order PDA is confirmed absent.
 
 The current runtime always starts the full recovery, TxLINE authentication,
 fixture ingestion, SSE, lifecycle, cleanup, and scheduler path. `TEST_MODE=true`
@@ -50,7 +53,8 @@ The following hardening work remains before treating it as production-safe:
 - independently re-read UserAccount and Position state beyond the confirmed
   `create_order` transaction and validated Order PDA when additional pre-trade
   policy checks are introduced;
-- reconcile ambiguous Solana transactions using signature status and on-chain `fillSequence` before retrying or releasing reservations;
+- extend signature-status reconciliation beyond fills and market-terminal
+  order cleanup to every remaining ambiguous Solana transaction;
 - retry failed `open_market` actions when the on-chain account was never created;
 - persist and validate the exact upstream proof sequence for timeout/reconnect settlement;
 - make test reset wait for in-flight asynchronous actions.
