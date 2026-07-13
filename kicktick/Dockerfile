@@ -8,6 +8,7 @@ FROM ubuntu:24.04
 ARG USER_ID=1000
 ARG GROUP_ID=1000
 ARG USER_NAME=pdpvs
+ARG NODE_VERSION=20.18.1
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV RUST_VERSION=1.96.0
@@ -27,9 +28,14 @@ RUN apt-get update && apt-get install -y \
     pkg-config \
     libudev-dev \
     libsqlite3-dev \
-    nodejs \
-    npm \
+    xz-utils \
     && rm -rf /var/lib/apt/lists/*
+
+# The Anchor TypeScript client and Solana codecs require Node >= 20.18.
+RUN curl -sSfL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+    | tar -xJ --strip-components=1 -C /usr/local \
+    && node --version \
+    && npm --version
 
 # Install Rust via rustup
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain ${RUST_VERSION}
@@ -76,6 +82,13 @@ RUN if getent passwd ${USER_ID} > /dev/null; then \
 USER ${USER_NAME}
 
 WORKDIR /workspace
+
+# Install the TypeScript test dependencies from the lockfile. Keep node_modules
+# in its own volume so they are not hidden when run.sh bind-mounts the project
+# sources over /workspace.
+COPY --chown=${USER_ID}:${GROUP_ID} package.json package-lock.json ./
+RUN npm ci
+VOLUME ["/workspace/node_modules"]
 
 # Default: keep container alive for dev
 CMD ["bash"]

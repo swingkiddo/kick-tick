@@ -52,15 +52,21 @@ run_contracts() {
   local solana_key="$HOME/.config/solana"
   [ -d "$solana_key" ] && vol_solana="-v $solana_key:/home/${USER:-pdpvs}/.config/solana"
 
+  local wallet_mount=""
+  [ "$STAGE" = "dev" ] && wallet_mount="-v $PROJECT_DIR/wallets:/workspace/tests/wallets:ro"
+
   stop_service "$name"
 
   echo "→ Starting $name ($STAGE)..."
   docker run --rm -d \
     --name "$name" \
+    --security-opt seccomp=unconfined \
     -v "$PROJECT_DIR/kicktick:/workspace" \
+    -v "$PROJECT_DIR/keypair.json:/workspace/keypair.json:ro" \
     -v kicktick_cargo-cache:/usr/local/cargo/registry \
     -v kicktick_cargo-git-cache:/usr/local/cargo/git \
     $vol_solana \
+    $wallet_mount \
     "$image" \
     sleep infinity
 

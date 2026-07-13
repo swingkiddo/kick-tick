@@ -16,6 +16,12 @@ import {
   LAMPORTS_PER_SOL,
   Connection,
 } from '@solana/web3.js';
+import {
+  TOKEN_PROGRAM_ID,
+  createAccount,
+  getAccount,
+  mintTo,
+} from '@solana/spl-token';
 import { execSync, spawn, ChildProcess } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -27,6 +33,9 @@ import { Kicktick } from '../target/types/kicktick';
 // ---------------------------------------------------------------------------
 
 const LOCALNET_URL = 'http://127.0.0.1:8899';
+const COLLATERAL_MINT = new PublicKey(
+  '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
+);
 
 const TXORACLE_PROGRAM_ID = new PublicKey(
   '6pW64gN1s2uqjHkn1unFeEjAwJkPGHoppGvS715wyP2J',
@@ -116,10 +125,25 @@ function findPositionPda(
   )[0];
 }
 
+function findOrderPda(
+  owner: PublicKey,
+  nonce: anchor.BN,
+  programId: PublicKey,
+): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [
+      Buffer.from('order'),
+      owner.toBuffer(),
+      Buffer.from(nonce.toArrayLike(Buffer, 'le', 8)),
+    ],
+    programId,
+  )[0];
+}
+
 function loadWallet(name: string): Keypair {
   const data = JSON.parse(
     fs.readFileSync(
-      path.join(__dirname, '..', 'scripts', 'wallets', `${name}.json`),
+      path.join(__dirname, 'wallets', `${name}.json`),
       'utf-8',
     ),
   );
@@ -135,6 +159,8 @@ interface SetupState {
   program: Program<Kicktick>;
   configPda: PublicKey;
   programId: PublicKey;
+  collateralMint: PublicKey;
+  mintAuthority: Keypair;
 }
 
 const state: Partial<SetupState> = {};
@@ -165,6 +191,29 @@ async function waitForValidator(
 }
 
 async function bootstrap() {
+  const mintAuthority = loadWallet('wallet-01');
+  const mintData = Buffer.alloc(82);
+  mintData.writeUInt32LE(1, 0);
+  mintAuthority.publicKey.toBuffer().copy(mintData, 4);
+  mintData.writeBigUInt64LE(0n, 36);
+  mintData.writeUInt8(6, 44);
+  mintData.writeUInt8(1, 45);
+  mintData.writeUInt32LE(0, 46);
+  const mintFixture = path.join('/tmp', 'kicktick-local-usdc-mint.json');
+  fs.writeFileSync(
+    mintFixture,
+    JSON.stringify({
+      pubkey: COLLATERAL_MINT.toBase58(),
+      account: {
+        lamports: 1_461_600,
+        data: [mintData.toString('base64'), 'base64'],
+        owner: TOKEN_PROGRAM_ID.toBase58(),
+        executable: false,
+        rentEpoch: 0,
+      },
+    }),
+  );
+
   // 1. Kill any leftover validator on port 8899
   try {
     execSync('pkill -f solana-test-validator', { stdio: 'ignore' });
@@ -175,7 +224,13 @@ async function bootstrap() {
 
   // 2. Start solana-test-validator (fresh ledger via --reset)
   console.log('[setup] Starting solana-test-validator …');
-  validatorProc = spawn('solana-test-validator', ['--reset', '--quiet'], {
+  validatorProc = spawn('solana-test-validator', [
+    '--reset',
+    '--quiet',
+    '--account',
+    COLLATERAL_MINT.toBase58(),
+    mintFixture,
+  ], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -240,9 +295,11 @@ async function bootstrap() {
     console.log('[setup] Initializing config …');
     await program.methods
       .initConfig()
-      .accounts({
+      .accountsStrict({
         admin: wallet.publicKey,
         config: configPda,
+        collateralMint: COLLATERAL_MINT,
+        tokenProgram: TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
       .rpc();
@@ -257,7 +314,40 @@ async function bootstrap() {
     program,
     configPda,
     programId: program.programId,
+    collateralMint: COLLATERAL_MINT,
+    mintAuthority,
   });
+}
+
+async function createFundedTokenAccount(
+  owner: Keypair,
+  amount: bigint,
+): Promise<PublicKey> {
+  await setupReady;
+  const provider = state.provider!;
+  const mintAuthority = state.mintAuthority!;
+  const account = await createAccount(
+    provider.connection,
+    (provider.wallet as anchor.Wallet).payer,
+    COLLATERAL_MINT,
+    owner.publicKey,
+  );
+  if (amount > 0n) {
+    await mintTo(
+      provider.connection,
+      (provider.wallet as anchor.Wallet).payer,
+      COLLATERAL_MINT,
+      account,
+      mintAuthority,
+      amount,
+    );
+  }
+  return account;
+}
+
+async function tokenBalance(account: PublicKey): Promise<bigint> {
+  await setupReady;
+  return (await getAccount(state.provider!.connection, account)).amount;
 }
 
 // Kick off the bootstrap immediately when mocha loads this module.
@@ -290,6 +380,11 @@ export {
   findUserPda,
   findUserVaultPda,
   findPositionPda,
+  findOrderPda,
+  createFundedTokenAccount,
+  tokenBalance,
+  COLLATERAL_MINT,
+  TOKEN_PROGRAM_ID,
   TXORACLE_PROGRAM_ID,
   DAILY_SCORES_MERKLE_ROOTS,
   MARKET_TYPE,

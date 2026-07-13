@@ -12,7 +12,7 @@ kicktick = "LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND"
 
 [provider]
 cluster = "devnet"
-wallet = "kicktick-deployer.json"
+wallet = "keypair.json"
 
 [scripts]
 test = "npm run test"
