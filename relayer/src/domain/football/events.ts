@@ -24,7 +24,7 @@ export interface ShotEvent extends EventBase { action: SoccerAction.Shot; outcom
 export interface FreeKickEvent extends EventBase { action: SoccerAction.FreeKick; freeKickType?: string; }
 export interface ThrowInEvent extends EventBase { action: SoccerAction.ThrowIn; throwInType?: string; }
 export interface GoalKickEvent extends EventBase { action: SoccerAction.GoalKick; }
-export interface VarCheckEvent extends EventBase { action: SoccerAction.Var; varType: VarType; }
+export interface VarCheckEvent extends EventBase { action: SoccerAction.Var; varType?: VarType; }
 export interface VarEndEvent extends EventBase { action: SoccerAction.VarEnd; outcome: "Stands" | "Overturned"; }
 export interface PossibleEvent extends EventBase {
   action: SoccerAction.Possible;

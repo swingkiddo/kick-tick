@@ -5,9 +5,12 @@ import type { EventHandler } from "../event-parser-types";
 export const parseVarEvent: EventHandler = ({ update, metadata, participant }) => {
   if (update.action === SoccerAction.Var) {
     const value = update.dataSoccer?.Type;
+    const varType = Object.values(VarType).includes(value as VarType)
+      ? value as VarType
+      : undefined;
     const event: VarCheckEvent = {
       metadata, participant, action: SoccerAction.Var,
-      varType: Object.values(VarType).includes(value as VarType) ? value as VarType : VarType.Goal,
+      varType,
     };
     return event;
   }

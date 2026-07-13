@@ -44,7 +44,15 @@ export enum StatusId {
 }
 
 export enum GoalType { Shot = "Shot", Head = "Head", Own = "Own", Other = "Other" }
-export enum VarType { Goal = "Goal", Penalty = "Penalty", RedCard = "RedCard", SecondYellowCard = "SecondYellowCard", CornerKick = "CornerKick", Other = "Other" }
+export enum VarType {
+  Goal = "Goal",
+  Penalty = "Penalty",
+  RedCard = "RedCard",
+  SecondYellowCard = "SecondYellowCard",
+  CornerKick = "CornerKick",
+  MistakenIdentity = "MistakenIdentity",
+  Other = "Other",
+}
 
 export interface SoccerScorePeriod { Goals: number; YellowCards: number; RedCards: number; Corners: number; }
 export interface SoccerTotalScore {

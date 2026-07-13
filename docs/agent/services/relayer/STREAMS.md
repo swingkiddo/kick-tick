@@ -82,7 +82,7 @@ X-Api-Token: <API_TOKEN>
 | `free_kick` | `FootballAction.FreeKick` | participant, freeKickType | — |
 | `throw_in` | `FootballAction.ThrowIn` | participant | — |
 | `goal_kick` | `FootballAction.GoalKick` | participant | — |
-| `var` | `FootballAction.Var` | participant, varType | VARCheck |
+| `var` | `FootballAction.Var` | participant, optional varType | VARCheck |
 | `var_end` | `FootballAction.VarEnd` | participant, outcome (Stands/Overturned) | VARCheck |
 | `possible` | `FootballAction.Possible` | participant, possibleGoal/Penalty/Corner/YC/RC/VAR | — |
 | `status` | `FootballAction.Status` | statusId (1–16) | Match lifecycle |
@@ -92,6 +92,11 @@ X-Api-Token: <API_TOKEN>
 | `substitution` | `FootballAction.Substitution` | playerInId, playerOutId | — |
 | `injury` | `FootballAction.Injury` | playerId, outcome | — |
 | `suspend` | `FootballAction.Suspend` | reliable | — |
+
+For `var`, TxLINE's `Data.Type` is optional. Recognized values are `Goal`,
+`Penalty`, `RedCard`, `SecondYellowCard`, `CornerKick`, `MistakenIdentity`, and
+`Other`. The domain event therefore exposes optional `varType`; a missing or
+unknown value remains unset and must never default to `Goal`.
 
 ---
 
