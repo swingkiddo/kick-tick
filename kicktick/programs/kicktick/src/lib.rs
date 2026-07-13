@@ -102,8 +102,8 @@ pub mod kicktick {
     }
 
     pub fn cancel_order(ctx: Context<CancelOrder>) -> Result<()> { instructions::order::cancel_order_handler(ctx) }
-    pub fn cancel_order_after_lock(ctx: Context<CancelOrderAfterLock>) -> Result<()> {
-        instructions::order::cancel_order_after_lock_handler(ctx)
+    pub fn cleanup_order(ctx: Context<CleanupOrder>) -> Result<()> {
+        instructions::order::cleanup_order_handler(ctx)
     }
 
     pub fn settle_complete_set<'info>(

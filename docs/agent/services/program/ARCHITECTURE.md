@@ -168,7 +168,9 @@ The owner creates and may cancel an Order PDA while its market is live. Orders
 have no independent expiry: they remain fillable only while the market is
 `Open` and before `Market.expires_at`. Terminal cleanup releases the exact
 remaining BUY reserve or SELL locked shares before the Order PDA is closed and
-returns account rent to the owner.
+returns account rent to the owner. Cleanup is permissionless once the market is
+not Open or the clock reaches `Market.expires_at`; its caller has no authority
+over the released assets or rent recipient.
 
 The serialized account is 110
 bytes including the Anchor discriminator. This is a breaking account-layout

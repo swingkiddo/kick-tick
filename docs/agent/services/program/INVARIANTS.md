@@ -91,8 +91,8 @@ while a retryable fill may still settle, counting one reserve for two orders, or
 closing an order with non-zero `reserved_collateral`.
 
 Required verification: cover creation rounding, multiple partial fills,
-price improvement, complete-set remainder assignment, full fill, cancellation,
-expiry, failed settlement, and retry/recovery.
+price improvement, complete-set remainder assignment, full fill, owner
+cancellation, market-terminal cleanup, failed settlement, and retry/recovery.
 
 Current enforcement: orders store and consume an explicit reserve. Global
 reserve-to-order reconciliation and all recovery races still require coverage.
@@ -107,8 +107,8 @@ For every Position and supported outcome:
 
 Only an active SELL order may account for locked shares. Creating the order
 locks its quantity; a confirmed fill consumes the same quantity from both
-fields; cancellation or expiry removes the remaining lock without changing
-owned shares.
+fields; owner cancellation or market-terminal cleanup removes the remaining
+lock without changing owned shares.
 
 Allowed transition: a Position with 80 shares and 30 locked shares creates
 another SELL for 20, resulting in 50 locked shares.
@@ -146,11 +146,11 @@ Required verification: cover BUY and SELL orders, multiple orders, full fills,
 owner cancellation, permissionless terminal cleanup, repeated cleanup, losing
 zero-payout positions, and transaction rollback.
 
-Current enforcement: order creation increments the checked counter; full fills
-and both cancellation paths decrement it only after validating an active order
-status. Counter failure aborts the entire Solana transaction. Claim and
-Position cleanup both require the counter and supported-outcome locked shares
-to be zero.
+Current enforcement: order creation increments the checked counter; full fills,
+owner cancellation, and permissionless market-terminal cleanup decrement it
+only after validating an active order status. Counter failure aborts the entire
+Solana transaction. Claim and Position cleanup both require the counter and
+supported-outcome locked shares to be zero.
 
 ## Complete-set and market solvency invariants
 

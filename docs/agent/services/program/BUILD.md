@@ -88,6 +88,7 @@ npm test
 | 6004 | `InvalidDuration` | lock/deadline not in 15-300s | Check args within range |
 | — | `MarketNotOpen` | market status is not Open | Check `market.status` before locking or trading |
 | — | `MarketNotLocked` | market is not Locked | Lock before resolution |
+| — | `MarketStillTrading` | permissionless order cleanup was requested before lock/deadline | Wait for lock or `Market.expires_at` |
 | — | `MarketNotResolved` | resolution state is missing | Resolve before confirmation or cleanup |
 | — | `UnauthorizedRelayer` | signer is not Config relayer | Check Config.relayer |
 | — | `InvalidFillSequence` | fill is not next in sequence | Reconcile on-chain market state |

@@ -53,6 +53,8 @@ pub enum KickTickError {
     MarketNotResolved,
     #[msg("Market is not in a terminal state")]
     MarketNotTerminal,
+    #[msg("Market is still open for trading")]
+    MarketStillTrading,
     #[msg("Market may only be resolved after finality confirmation")]
     MarketNotConfirmed,
     #[msg("Only the configured relayer can call this instruction")]

@@ -98,11 +98,14 @@ shares, decrements `Position.active_orders`, marks the order Cancelled, and
 closes the Order PDA to the owner. Counter underflow rejects the entire
 instruction.
 
-### `cancel_order_after_lock`
+### `cleanup_order`
 
-Relayer-only cleanup once the market is Locked, ResolvedPending, Resolved, or
-Voided. It releases the same remaining resources as owner cancellation and
-closes the Order PDA to the original owner.
+Permissionless market-terminal cleanup for an Open or Partial order. Any caller
+may invoke it once the market is no longer Open or when the clock reaches the
+exact `Market.expires_at` boundary, even if the market account is still Open.
+It releases the same remaining resources as owner cancellation, decrements
+`Position.active_orders` exactly once, and closes the Order PDA exclusively to
+the original owner; the caller cannot receive the rent or released assets.
 
 ## Market lifecycle
 
@@ -222,7 +225,7 @@ handled. It closes the MarketVault to the selected recipient.
 | `split` / `merge` | User | Converts USDC to/from a binary complete set |
 | `create_order` | User | Reserves BUY collateral or SELL shares |
 | `cancel_order` | User | Releases and closes an active order |
-| `cancel_order_after_lock` | Config relayer | Releases a post-lock order and closes it to owner |
+| `cleanup_order` | Any caller after lock/deadline | Releases a terminal order and closes it to owner |
 | `init_market` | Config admin | Creates Open Market and vault |
 | `lock_market` | Authority | Freezes market |
 | `resolve_market_with_proof` | Resolver | CPI oracle resolution |

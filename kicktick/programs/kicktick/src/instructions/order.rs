@@ -30,10 +30,8 @@ pub struct CancelOrder<'info> {
 }
 
 #[derive(Accounts)]
-pub struct CancelOrderAfterLock<'info> {
-    #[account(mut)] pub relayer: Signer<'info>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.relayer == relayer.key() @ KickTickError::UnauthorizedRelayer)]
-    pub config: Box<Account<'info, Config>>,
+pub struct CleanupOrder<'info> {
+    pub caller: Signer<'info>,
     /// CHECK: constrained to order.owner and only receives the closed order account rent.
     #[account(mut, address = order.owner @ KickTickError::InvalidOrder)] pub owner: UncheckedAccount<'info>,
     #[account(mut, seeds = [SEED_USER, order.owner.as_ref()], bump = user_account.bump, constraint = user_account.owner == order.owner @ KickTickError::InvalidOrder)]
@@ -105,11 +103,103 @@ pub fn cancel_order_handler(ctx: Context<CancelOrder>) -> Result<()> {
     Ok(())
 }
 
-pub fn cancel_order_after_lock_handler(ctx: Context<CancelOrderAfterLock>) -> Result<()> {
-    require!(matches!(ctx.accounts.market.status, MarketStatus::Locked | MarketStatus::ResolvedPending | MarketStatus::Resolved | MarketStatus::Voided), KickTickError::MarketNotLocked);
+pub fn cleanup_order_handler(ctx: Context<CleanupOrder>) -> Result<()> {
+    require!(
+        market_allows_terminal_cleanup(
+            ctx.accounts.market.status,
+            ctx.accounts.market.expires_at,
+            Clock::get()?.unix_timestamp,
+        ),
+        KickTickError::MarketStillTrading
+    );
     require!(matches!(ctx.accounts.order.status, OrderStatus::Open | OrderStatus::Partial), KickTickError::OrderNotOpen);
     release(&ctx.accounts.order, &mut ctx.accounts.user_account, &mut ctx.accounts.position)?;
     ctx.accounts.position.decrement_active_orders()?;
     ctx.accounts.order.status = OrderStatus::Cancelled;
     Ok(())
+}
+
+fn market_allows_terminal_cleanup(status: MarketStatus, expires_at: i64, now: i64) -> bool {
+    status != MarketStatus::Open || now >= expires_at
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{market_allows_terminal_cleanup, release};
+    use crate::state::{MarketStatus, OrderAccount, OrderSide, OrderStatus, Position, UserAccount};
+    use anchor_lang::prelude::Pubkey;
+
+    fn order(side: OrderSide, remaining_quantity: u64, reserved_collateral: u64) -> OrderAccount {
+        OrderAccount {
+            owner: Pubkey::new_unique(),
+            market: Pubkey::new_unique(),
+            side,
+            outcome_index: 0,
+            price_bps: 5_000,
+            quantity: 100,
+            remaining_quantity,
+            reserved_collateral,
+            nonce: 1,
+            status: OrderStatus::Partial,
+            bump: 1,
+        }
+    }
+
+    fn user(reserved_balance: u64, available_balance: u64) -> UserAccount {
+        UserAccount {
+            owner: Pubkey::new_unique(),
+            available_balance,
+            reserved_balance,
+            vault_bump: 1,
+            bump: 1,
+        }
+    }
+
+    fn position(shares: [u64; 3], locked_shares: [u64; 3]) -> Position {
+        Position {
+            owner: Pubkey::new_unique(),
+            market: Pubkey::new_unique(),
+            shares,
+            locked_shares,
+            active_orders: 1,
+            claimed: false,
+            bump: 1,
+        }
+    }
+
+    #[test]
+    fn terminal_cleanup_rejects_open_market_before_deadline() {
+        assert!(!market_allows_terminal_cleanup(MarketStatus::Open, 100, 99));
+    }
+
+    #[test]
+    fn terminal_cleanup_accepts_exact_deadline_and_every_non_open_status() {
+        assert!(market_allows_terminal_cleanup(MarketStatus::Open, 100, 100));
+        for status in [
+            MarketStatus::Locked,
+            MarketStatus::ResolvedPending,
+            MarketStatus::Resolved,
+            MarketStatus::Voided,
+        ] {
+            assert!(market_allows_terminal_cleanup(status, 100, 99));
+        }
+    }
+
+    #[test]
+    fn buy_cleanup_releases_exact_stored_reserve_to_owner_balance() {
+        let mut user = user(37, 11);
+        let mut position = position([0; 3], [0; 3]);
+        release(&order(OrderSide::Buy, 60, 37), &mut user, &mut position).unwrap();
+        assert_eq!(user.reserved_balance, 0);
+        assert_eq!(user.available_balance, 48);
+    }
+
+    #[test]
+    fn partial_sell_cleanup_only_releases_remaining_share_lock() {
+        let mut user = user(0, 0);
+        let mut position = position([100, 0, 0], [60, 0, 0]);
+        release(&order(OrderSide::Sell, 60, 0), &mut user, &mut position).unwrap();
+        assert_eq!(position.shares, [100, 0, 0]);
+        assert_eq!(position.locked_shares, [0, 0, 0]);
+    }
 }
