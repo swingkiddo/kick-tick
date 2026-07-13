@@ -86,14 +86,17 @@ quantity must be at least 100 base units.
 A BUY moves `ceil(quantity × price_bps / 10_000)` from available balance into
 the exact `reserved_collateral` stored on the order. A SELL locks the requested
 outcome shares in the owner's Position. The Position is initialized when
-needed, and the market's open-position count is incremented only for a new
-Position.
+needed, the market's open-position count is incremented only for a new
+Position, and `Position.active_orders` is incremented once after the order is
+successfully created.
 
 ### `cancel_order`
 
 Owner-only cancellation for an Open or Partial order. It returns the exact
 remaining BUY reserve to available balance or unlocks the remaining SELL
-shares, marks the order Cancelled, and closes the Order PDA to the owner.
+shares, decrements `Position.active_orders`, marks the order Cancelled, and
+closes the Order PDA to the owner. Counter underflow rejects the entire
+instruction.
 
 ### `cancel_order_after_lock`
 
@@ -181,7 +184,9 @@ Transfers an outcome's shares from seller to buyer and transfers the buyer's
 USDC payment to the seller's available balance. The seller must hold enough
 unlocked shares and the fill sequence must be the next accepted sequence.
 The buyer's stored reserve is consumed directly and any final remainder is
-released when the order becomes fully filled.
+released when the order becomes fully filled. Either settlement path changes a
+fully consumed order to Filled and decrements its Position's `active_orders`
+exactly once; partial fills leave the counter unchanged.
 
 ## Redemption and cleanup
 

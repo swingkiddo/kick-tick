@@ -125,12 +125,17 @@ Position
 ├── market: Pubkey
 ├── shares: [u64; 3]
 ├── locked_shares: [u64; 3]
+├── active_orders: u32
 ├── claimed: bool
 └── bump: u8
 ```
 
 One Position exists per wallet and market. The position stores outcome shares,
-not a direct YES/NO collateral amount.
+not a direct YES/NO collateral amount. `active_orders` equals the number of
+Open or Partial Order PDAs for the position and is updated atomically with
+order creation, full fills, and cancellation. The serialized account is 126
+bytes including the Anchor discriminator; stale 122-byte Position accounts are
+not compatible with this layout.
 
 ## Order PDA
 

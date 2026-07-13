@@ -124,9 +124,8 @@ available shares, but randomized cross-path verification is still required.
 
 ### KT-INV-ORDER-002 — Position lifetime covers every active order
 
-For each Position, the target `active_orders` counter equals the number of its
-`Open` or `Partial` Order PDAs. `Filled`, `Cancelled`, and `Expired` orders are
-not active.
+For each Position, the `active_orders` counter equals the number of its `Open`
+or `Partial` Order PDAs. `Filled` and `Cancelled` orders are not active.
 
 ```text
 Position may be claimed or closed only when active_orders == 0
@@ -146,8 +145,11 @@ Required verification: cover BUY and SELL orders, multiple orders, full fills,
 owner cancellation, permissionless terminal cleanup, repeated cleanup, losing
 zero-payout positions, and transaction rollback.
 
-Current gap: `Position` has no `active_orders` field, and `claim` currently
-closes the Position immediately.
+Current enforcement: order creation increments the checked counter; full fills
+and both cancellation paths decrement it only after validating an active order
+status. Counter failure aborts the entire Solana transaction. Claim and
+Position cleanup do not yet enforce the counter and remain Phase 1 follow-up
+work.
 
 ## Complete-set and market solvency invariants
 

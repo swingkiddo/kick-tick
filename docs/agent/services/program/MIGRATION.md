@@ -122,8 +122,10 @@ Position
 LEN = 8 + 32 + 32 + 24 + 24 + 4 + 1 + 1 = 126
 ```
 
-The current layout is 122 bytes. `active_orders` is inserted before `claimed`
-and must be initialized to zero for every new Position.
+The current hardened layout is 126 bytes. `active_orders` is inserted before
+`claimed` and is initialized to zero for every new Position. The previous
+122-byte layout is rejected by strict clients and requires fresh Position PDA
+state.
 
 ### Market — 98 bytes
 

@@ -142,9 +142,14 @@ pub fn settle_share_trade_handler(
         ctx.accounts.config.collateral_decimals,
     )?;
     ctx.accounts.buyer_order.reserved_collateral = ctx.accounts.buyer_order.reserved_collateral.checked_sub(cost).ok_or(KickTickError::Overflow)?;
-    consume_buy_order(&mut ctx.accounts.buyer_order, &mut ctx.accounts.buyer_account, quantity)?;
+    consume_buy_order(
+        &mut ctx.accounts.buyer_order,
+        &mut ctx.accounts.buyer_account,
+        &mut ctx.accounts.buyer_position,
+        quantity,
+    )?;
     ctx.accounts.seller_order.remaining_quantity = ctx.accounts.seller_order.remaining_quantity.checked_sub(quantity).ok_or(KickTickError::Overflow)?;
-    update_order_status(&mut ctx.accounts.seller_order);
+    update_order_after_fill(&mut ctx.accounts.seller_order, &mut ctx.accounts.seller_position)?;
     ctx.accounts.seller_account.available_balance = ctx
         .accounts
         .seller_account
@@ -287,7 +292,7 @@ fn settle_remaining_participant<'info>(
     position.shares[outcome as usize] = position.shares[outcome as usize]
         .checked_add(quantity)
         .ok_or(KickTickError::Overflow)?;
-    consume_buy_order(&mut order, &mut user, quantity)?;
+    consume_buy_order(&mut order, &mut user, &mut position, quantity)?;
 
     user.exit(program_id)?;
     order.exit(program_id)?;
@@ -346,7 +351,12 @@ fn validate_order(order: &OrderAccount, owner: Pubkey, market: Pubkey, side: Ord
     require!(order.remaining_quantity >= quantity, KickTickError::InsufficientShares);
     Ok(())
 }
-fn consume_buy_order(order: &mut OrderAccount, user: &mut UserAccount, quantity: u64) -> Result<()> {
+fn consume_buy_order(
+    order: &mut OrderAccount,
+    user: &mut UserAccount,
+    position: &mut Position,
+    quantity: u64,
+) -> Result<()> {
     order.remaining_quantity = order.remaining_quantity.checked_sub(quantity).ok_or(KickTickError::Overflow)?;
     if order.remaining_quantity == 0 && order.reserved_collateral > 0 {
         let refund = order.reserved_collateral;
@@ -354,8 +364,7 @@ fn consume_buy_order(order: &mut OrderAccount, user: &mut UserAccount, quantity:
         user.available_balance = user.available_balance.checked_add(refund).ok_or(KickTickError::Overflow)?;
         order.reserved_collateral = 0;
     }
-    update_order_status(order);
-    Ok(())
+    update_order_after_fill(order, position)
 }
 fn order_fill_cost(order: &OrderAccount, quantity: u64, price: u16) -> Result<u64> {
     let remaining = order.remaining_quantity.checked_sub(quantity).ok_or(KickTickError::Overflow)?;
@@ -383,14 +392,54 @@ fn normalize_complete_set_costs(costs: &mut [u64; 2], capacities: &[u64; 2], qua
     require!(costs[0] <= capacities[0] && costs[1] <= capacities[1], KickTickError::InsufficientBalance);
     Ok(())
 }
-fn update_order_status(order: &mut OrderAccount) {
-    order.status = if order.remaining_quantity == 0 { OrderStatus::Filled } else { OrderStatus::Partial };
+fn update_order_after_fill(order: &mut OrderAccount, position: &mut Position) -> Result<()> {
+    require!(
+        matches!(order.status, OrderStatus::Open | OrderStatus::Partial),
+        KickTickError::InvalidOrder
+    );
+    if order.remaining_quantity == 0 {
+        position.decrement_active_orders()?;
+        order.status = OrderStatus::Filled;
+    } else {
+        order.status = OrderStatus::Partial;
+    }
+    Ok(())
 }
 use crate::instructions::token::price_cost;
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_complete_set_costs;
+    use super::{normalize_complete_set_costs, update_order_after_fill};
+    use crate::state::{OrderAccount, OrderSide, OrderStatus, Position};
+    use anchor_lang::prelude::Pubkey;
+
+    fn active_order(remaining_quantity: u64, status: OrderStatus) -> OrderAccount {
+        OrderAccount {
+            owner: Pubkey::new_unique(),
+            market: Pubkey::new_unique(),
+            side: OrderSide::Buy,
+            outcome_index: 0,
+            price_bps: 5_000,
+            quantity: 100,
+            remaining_quantity,
+            reserved_collateral: 0,
+            nonce: 1,
+            status,
+            bump: 1,
+        }
+    }
+
+    fn position(active_orders: u32) -> Position {
+        Position {
+            owner: Pubkey::new_unique(),
+            market: Pubkey::new_unique(),
+            shares: [0; 3],
+            locked_shares: [0; 3],
+            active_orders,
+            claimed: false,
+            bump: 1,
+        }
+    }
 
     #[test]
     fn assigns_remainder_to_available_reserve() {
@@ -404,5 +453,29 @@ mod tests {
         let mut costs = [40, 62];
         normalize_complete_set_costs(&mut costs, &[40, 62], 101).unwrap();
         assert_eq!(costs, [40, 61]);
+    }
+
+    #[test]
+    fn full_fill_decrements_active_orders_once() {
+        let mut order = active_order(0, OrderStatus::Partial);
+        let mut position = position(1);
+
+        update_order_after_fill(&mut order, &mut position).unwrap();
+
+        assert_eq!(order.status, OrderStatus::Filled);
+        assert_eq!(position.active_orders, 0);
+        assert!(update_order_after_fill(&mut order, &mut position).is_err());
+        assert_eq!(position.active_orders, 0);
+    }
+
+    #[test]
+    fn partial_fill_keeps_active_order_count() {
+        let mut order = active_order(50, OrderStatus::Open);
+        let mut position = position(1);
+
+        update_order_after_fill(&mut order, &mut position).unwrap();
+
+        assert_eq!(order.status, OrderStatus::Partial);
+        assert_eq!(position.active_orders, 1);
     }
 }

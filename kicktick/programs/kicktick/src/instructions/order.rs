@@ -93,12 +93,14 @@ pub fn create_order_handler(ctx: Context<CreateOrder>, side: OrderSide, outcome_
             ctx.accounts.position.locked_shares[i] = ctx.accounts.position.locked_shares[i].checked_add(quantity).ok_or(KickTickError::Overflow)?;
         }
     }
+    ctx.accounts.position.increment_active_orders()?;
     Ok(())
 }
 
 pub fn cancel_order_handler(ctx: Context<CancelOrder>) -> Result<()> {
     require!(matches!(ctx.accounts.order.status, OrderStatus::Open | OrderStatus::Partial), KickTickError::OrderNotOpen);
     release(&ctx.accounts.order, &mut ctx.accounts.user_account, &mut ctx.accounts.position)?;
+    ctx.accounts.position.decrement_active_orders()?;
     ctx.accounts.order.status = OrderStatus::Cancelled;
     Ok(())
 }
@@ -107,6 +109,7 @@ pub fn cancel_order_after_lock_handler(ctx: Context<CancelOrderAfterLock>) -> Re
     require!(matches!(ctx.accounts.market.status, MarketStatus::Locked | MarketStatus::ResolvedPending | MarketStatus::Resolved | MarketStatus::Voided), KickTickError::MarketNotLocked);
     require!(matches!(ctx.accounts.order.status, OrderStatus::Open | OrderStatus::Partial), KickTickError::OrderNotOpen);
     release(&ctx.accounts.order, &mut ctx.accounts.user_account, &mut ctx.accounts.position)?;
+    ctx.accounts.position.decrement_active_orders()?;
     ctx.accounts.order.status = OrderStatus::Cancelled;
     Ok(())
 }
