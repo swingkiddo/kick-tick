@@ -98,7 +98,9 @@ npm test
 | — | `QuantityTooSmall` | order quantity is below 100 base units | Increase the share quantity |
 | — | `OrderNotOpen` | cancellation/cleanup targets a terminal order | Reconcile the Order PDA and local state |
 | — | `AlreadyClaimed` | position was already claimed | Check `position.claimed` |
-| — | `NotWinner` | cleanup called for a winning position | Claim winners; clean losers |
+| — | `PositionHasActiveOrders` | claim/cleanup targets a Position with an Open or Partial order | Cancel or finish every order first |
+| — | `PositionHasLockedShares` | claim/cleanup found unreleased SELL shares | Reconcile and release the locking order first |
+| — | `PositionNotClaimed` | cleanup was requested before claim | Claim the terminal Position first, including a zero-payout loser |
 | — | `InsufficientBalance` | user collateral is unavailable | Deposit or wait for a release |
 | — | `InsufficientShares` | SELL or merge exceeds unlocked shares | Reduce quantity or cancel locking orders |
 

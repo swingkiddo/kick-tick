@@ -67,11 +67,12 @@ Full details: `program/ARCHITECTURE.md`
 - **CLOB trading:** The relayer matches signed orders off-chain and submits
   complete-set or share-trade fills through the relayer-authorized instructions.
 - **Exact reserves:** BUY orders store a ceil-based `reserved_collateral` value;
-  fills, cancellation, and expiry consume or release that stored amount exactly.
+  fills, owner cancellation, and market-terminal cleanup consume or release
+  that stored amount exactly.
 - **Binary CTF scope:** split, merge, order creation, and CLOB settlement support
   binary YES/NO markets only in this release.
-- **Payout:** `claim` → winning or voided share payout from the MarketVault to the UserVault.
-- **Cleanup:** `cleanup_position` and `close_market_vault` clear finished market state.
+- **Payout:** `claim` → one-shot winning or voided share payout from the MarketVault to the UserVault after all order locks are released; the claimed Position remains on-chain.
+- **Cleanup:** `cleanup_position` closes a claimed, fully released Position to its owner; `close_market_vault` clears the finished market vault.
 
 ### Market Types
 

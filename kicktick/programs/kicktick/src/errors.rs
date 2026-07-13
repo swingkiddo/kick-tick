@@ -103,8 +103,12 @@ pub enum KickTickError {
     PositionNotFound,
     #[msg("Position already claimed")]
     AlreadyClaimed,
-    #[msg("Not a winner")]
-    NotWinner,
+    #[msg("Position has active orders")]
+    PositionHasActiveOrders,
+    #[msg("Position has locked shares")]
+    PositionHasLockedShares,
+    #[msg("Position has not been claimed")]
+    PositionNotClaimed,
 
     // Settlement
     #[msg("Cannot settle off-chain market type on-chain")]

@@ -133,9 +133,12 @@ Position
 One Position exists per wallet and market. The position stores outcome shares,
 not a direct YES/NO collateral amount. `active_orders` equals the number of
 Open or Partial Order PDAs for the position and is updated atomically with
-order creation, full fills, and cancellation. The serialized account is 126
-bytes including the Anchor discriminator; stale 122-byte Position accounts are
-not compatible with this layout.
+order creation, full fills, and cancellation. Claim requires zero active orders
+and zero supported-outcome locked shares, then preserves the Position with
+`claimed = true`; a separate cleanup closes only that claimed Position and
+returns rent to its owner. The serialized account is 126 bytes including the
+Anchor discriminator; stale 122-byte Position accounts are not compatible with
+this layout.
 
 ## Order PDA
 

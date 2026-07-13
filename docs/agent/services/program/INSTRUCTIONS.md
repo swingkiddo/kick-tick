@@ -194,13 +194,16 @@ exactly once; partial fills leave the counter unchanged.
 
 User-only payout operation. For a Resolved market it credits the user's UserVault
 with the winning shares. For a Voided market it applies `void_payout_bps` to all
-shares. The payout reduces `Market.collateral`; the position is marked claimed
-and then closed. A `ResolvedPending` market cannot be claimed.
+shares. Claim requires `active_orders == 0` and zero `locked_shares` for every
+supported outcome. The payout reduces `Market.collateral` and the Position is
+marked `claimed` but remains on-chain, including for a losing zero-payout
+Position. A repeated claim and a `ResolvedPending` market are rejected.
 
 ### `cleanup_position`
 
-Relayer-authorized cleanup for a resolved losing position with no winning
-shares. It closes the Position account and decrements `open_positions`.
+Relayer-authorized cleanup for a claimed Position in a Resolved or Voided
+market. It requires zero active orders and zero locked shares, closes the
+Position, decrements `open_positions`, and returns rent to the Position owner.
 
 ### `close_market_vault`
 
@@ -228,6 +231,6 @@ handled. It closes the MarketVault to the selected recipient.
 | `void_market` | Config admin | Voids market |
 | `settle_complete_set` | Config relayer | Creates binary complete sets |
 | `settle_share_trade` | Config relayer | Transfers shares between users |
-| `claim` | User | Pays out and closes position |
-| `cleanup_position` | Config relayer | Closes losing position |
+| `claim` | User | Pays at most once and preserves the claimed Position |
+| `cleanup_position` | Config relayer | Closes a claimed, fully released Position to its owner |
 | `close_market_vault` | Config admin | Closes terminal market vault |

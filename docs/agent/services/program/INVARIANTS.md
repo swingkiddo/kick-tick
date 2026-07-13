@@ -117,7 +117,8 @@ Forbidden transition: locking 51 additional shares, merging or transferring
 locked shares, or releasing the lock twice.
 
 Required verification: assert the bound after SELL creation, partial/full fill,
-cancellation, expiry, merge, claim, and failed transactions.
+owner cancellation, market-terminal cleanup, merge, claim, and failed
+transactions.
 
 Current enforcement: individual order paths use checked arithmetic and compare
 available shares, but randomized cross-path verification is still required.
@@ -148,8 +149,8 @@ zero-payout positions, and transaction rollback.
 Current enforcement: order creation increments the checked counter; full fills
 and both cancellation paths decrement it only after validating an active order
 status. Counter failure aborts the entire Solana transaction. Claim and
-Position cleanup do not yet enforce the counter and remain Phase 1 follow-up
-work.
+Position cleanup both require the counter and supported-outcome locked shares
+to be zero.
 
 ## Complete-set and market solvency invariants
 
@@ -229,8 +230,10 @@ Required verification: cover multiple holders, winner/loser order, repeat
 claims, zero payout, odd void quantities, maximum rounding remainder,
 unsolicited deposits, and terminal sweep.
 
-Current enforcement: claims subtract payouts with checked arithmetic and close
-the Position. Active-order protection and a terminal dust policy remain gaps.
+Current enforcement: claims require zero active orders and zero locked shares,
+subtract payouts with checked arithmetic, and mark the Position claimed without
+closing it. Zero-payout positions follow the same one-shot claim lifecycle. A
+terminal dust policy remains a gap.
 
 ## Sequencing and lifecycle invariants
 

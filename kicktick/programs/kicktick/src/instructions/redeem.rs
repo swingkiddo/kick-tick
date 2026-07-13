@@ -22,7 +22,7 @@ pub struct Claim<'info> {
     #[account(seeds = [SEED_CONFIG], bump = config.bump)] pub config: Box<Account<'info, Config>>,
     #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)] pub collateral_mint: Box<Account<'info, Mint>>,
     #[account(address = config.collateral_token_program @ KickTickError::InvalidCollateralTokenProgram)] pub token_program: Program<'info, Token>,
-    #[account(mut, seeds = [SEED_POSITION, market.key().as_ref(), user.key().as_ref()], bump = position.bump, constraint = position.owner == user.key() @ KickTickError::Unauthorized, constraint = position.market == market.key() @ KickTickError::InvalidAccountData, close = user)]
+    #[account(mut, seeds = [SEED_POSITION, market.key().as_ref(), user.key().as_ref()], bump = position.bump, constraint = position.owner == user.key() @ KickTickError::Unauthorized, constraint = position.market == market.key() @ KickTickError::InvalidAccountData)]
     pub position: Box<Account<'info, Position>>,
 }
 
@@ -63,10 +63,7 @@ pub fn claim_handler(ctx: Context<Claim>) -> Result<()> {
         matches!(market.status, MarketStatus::Resolved | MarketStatus::Voided),
         KickTickError::MarketNotConfirmed
     );
-    require!(
-        !ctx.accounts.position.claimed,
-        KickTickError::AlreadyClaimed
-    );
+    validate_position_for_claim(&ctx.accounts.position, market.outcome_count)?;
     let payout = if market.status == MarketStatus::Resolved {
         let winner = market.winner.ok_or(KickTickError::MarketNotResolved)? as usize;
         require!(
@@ -106,6 +103,16 @@ pub fn claim_handler(ctx: Context<Claim>) -> Result<()> {
             .ok_or(KickTickError::Overflow)?;
     }
     ctx.accounts.position.claimed = true;
+    Ok(())
+}
+
+pub fn cleanup_position_handler(ctx: Context<CleanupPosition>) -> Result<()> {
+    let market = &mut ctx.accounts.market;
+    require!(
+        matches!(market.status, MarketStatus::Resolved | MarketStatus::Voided),
+        KickTickError::MarketNotConfirmed
+    );
+    validate_position_for_cleanup(&ctx.accounts.position, market.outcome_count)?;
     market.open_positions = market
         .open_positions
         .checked_sub(1)
@@ -113,21 +120,29 @@ pub fn claim_handler(ctx: Context<Claim>) -> Result<()> {
     Ok(())
 }
 
-pub fn cleanup_position_handler(ctx: Context<CleanupPosition>) -> Result<()> {
-    let market = &mut ctx.accounts.market;
+fn validate_position_for_claim(position: &Position, outcome_count: u8) -> Result<()> {
+    require!(!position.claimed, KickTickError::AlreadyClaimed);
+    validate_position_is_unlocked(position, outcome_count)
+}
+
+fn validate_position_for_cleanup(position: &Position, outcome_count: u8) -> Result<()> {
+    require!(position.claimed, KickTickError::PositionNotClaimed);
+    validate_position_is_unlocked(position, outcome_count)
+}
+
+fn validate_position_is_unlocked(position: &Position, outcome_count: u8) -> Result<()> {
     require!(
-        market.status == MarketStatus::Resolved,
-        KickTickError::MarketNotResolved
+        position.active_orders == 0,
+        KickTickError::PositionHasActiveOrders
     );
-    let winner = market.winner.ok_or(KickTickError::MarketNotResolved)? as usize;
+    let locked_shares = position
+        .locked_shares
+        .get(..outcome_count as usize)
+        .ok_or(KickTickError::InvalidOutcomeIndex)?;
     require!(
-        ctx.accounts.position.shares[winner] == 0,
-        KickTickError::NotWinner
+        locked_shares.iter().all(|shares| *shares == 0),
+        KickTickError::PositionHasLockedShares
     );
-    market.open_positions = market
-        .open_positions
-        .checked_sub(1)
-        .ok_or(KickTickError::Overflow)?;
     Ok(())
 }
 
@@ -178,4 +193,61 @@ fn transfer_market_balance<'info>(
     let seeds: &[&[u8]] = &[SEED_MARKET, &fixture, &market_type, &seq, &bump];
     crate::instructions::token::transfer_checked(token_program, source, mint, destination,
         authority, amount, decimals, Some(&[seeds]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        payout_for, validate_position_for_claim, validate_position_for_cleanup,
+        validate_position_is_unlocked,
+    };
+    use crate::state::Position;
+    use anchor_lang::prelude::Pubkey;
+
+    fn position(active_orders: u32, locked_shares: [u64; 3], claimed: bool) -> Position {
+        Position {
+            owner: Pubkey::new_unique(),
+            market: Pubkey::new_unique(),
+            shares: [100, 0, 0],
+            locked_shares,
+            active_orders,
+            claimed,
+            bump: 1,
+        }
+    }
+
+    #[test]
+    fn claim_guard_rejects_active_buy_or_sell_order_state() {
+        assert!(validate_position_for_claim(&position(1, [0; 3], false), 2).is_err());
+        assert!(validate_position_for_claim(&position(1, [100, 0, 0], false), 2).is_err());
+    }
+
+    #[test]
+    fn claim_guard_rejects_locked_shares_without_active_orders() {
+        assert!(validate_position_for_claim(&position(0, [0, 1, 0], false), 2).is_err());
+    }
+
+    #[test]
+    fn claim_guard_accepts_fully_released_position() {
+        assert!(validate_position_for_claim(&position(0, [0; 3], false), 2).is_ok());
+    }
+
+    #[test]
+    fn claim_guard_checks_every_supported_outcome() {
+        assert!(validate_position_is_unlocked(&position(0, [0, 0, 1], false), 2).is_ok());
+        assert!(validate_position_is_unlocked(&position(0, [0, 0, 1], false), 3).is_err());
+        assert!(validate_position_is_unlocked(&position(0, [0; 3], false), 4).is_err());
+    }
+
+    #[test]
+    fn repeated_claim_and_cleanup_before_claim_are_rejected() {
+        assert!(validate_position_for_claim(&position(0, [0; 3], true), 2).is_err());
+        assert!(validate_position_for_cleanup(&position(0, [0; 3], false), 2).is_err());
+        assert!(validate_position_for_cleanup(&position(0, [0; 3], true), 2).is_ok());
+    }
+
+    #[test]
+    fn losing_position_has_a_valid_zero_payout() {
+        assert_eq!(payout_for(0, 10_000).unwrap(), 0);
+    }
 }
