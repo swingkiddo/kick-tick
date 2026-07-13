@@ -4,7 +4,7 @@ use anchor_lang::prelude::*;
 pub enum OrderSide { Buy, Sell }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug)]
-pub enum OrderStatus { Open, Partial, Filled, Cancelled, Expired }
+pub enum OrderStatus { Open, Partial, Filled, Cancelled }
 
 #[account]
 pub struct OrderAccount {
@@ -17,11 +17,10 @@ pub struct OrderAccount {
     pub remaining_quantity: u64,
     pub reserved_collateral: u64,
     pub nonce: u64,
-    pub expires_at: i64,
     pub status: OrderStatus,
     pub bump: u8,
 }
 
 impl OrderAccount {
-    pub const LEN: usize = 8 + 32 + 32 + 1 + 1 + 2 + 8 + 8 + 8 + 8 + 8 + 1 + 1;
+    pub const LEN: usize = 8 + 32 + 32 + 1 + 1 + 2 + 8 + 8 + 8 + 8 + 1 + 1;
 }

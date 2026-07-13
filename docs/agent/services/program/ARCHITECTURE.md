@@ -147,24 +147,22 @@ OrderAccount
 ├── remaining_quantity: u64
 ├── reserved_collateral: u64
 ├── nonce: u64
-├── expires_at: i64
-├── status: Open | Partial | Filled | Cancelled | Expired
+├── status: Open | Partial | Filled | Cancelled
 └── bump: u8
 ```
 
 BUY orders reserve `ceil(quantity × price_bps / 10_000)` USDC base units.
 `reserved_collateral` is consumed exactly as fills settle and any remainder is
-released on a full fill, cancellation, or expiry. SELL orders reserve shares in
+released on a full fill or cancellation. SELL orders reserve shares in
 `Position.locked_shares`; locked shares cannot be transferred or merged.
 
-The owner creates and may cancel an Order PDA. The configured relayer may
-expire it after `expires_at` or cancel it after the market leaves `Open`.
-Cancellation and expiry release the exact remaining BUY reserve or SELL locked
-shares before the Order PDA is closed. Owner cancellation and post-lock cleanup
-return account rent to the owner; relayer expiry closes the account to the
-relayer.
+The owner creates and may cancel an Order PDA while its market is live. Orders
+have no independent expiry: they remain fillable only while the market is
+`Open` and before `Market.expires_at`. Terminal cleanup releases the exact
+remaining BUY reserve or SELL locked shares before the Order PDA is closed and
+returns account rent to the owner.
 
-The addition of `reserved_collateral` expanded the serialized account to 118
+The serialized account is 110
 bytes including the Anchor discriminator. This is a breaking account-layout
 change: deployments require fresh Order PDA state.
 

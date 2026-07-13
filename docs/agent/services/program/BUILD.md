@@ -97,7 +97,6 @@ npm test
 | — | `InvalidPrice` | price is outside 100..=9,900 bps or off tick | Use a 100-bps price tick |
 | — | `QuantityTooSmall` | order quantity is below 100 base units | Increase the share quantity |
 | — | `OrderNotOpen` | cancellation/cleanup targets a terminal order | Reconcile the Order PDA and local state |
-| — | `OrderNotExpired` | relayer expiry ran before `expires_at` | Retry after the order deadline |
 | — | `AlreadyClaimed` | position was already claimed | Check `position.claimed` |
 | — | `NotWinner` | cleanup called for a winning position | Claim winners; clean losers |
 | — | `InsufficientBalance` | user collateral is unavailable | Deposit or wait for a release |

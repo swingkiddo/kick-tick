@@ -46,7 +46,7 @@ Full details: `program/ARCHITECTURE.md`
 | `init_user` / `deposit` / `withdraw` | Manage user collateral |
 | `init_market` / `lock_market` | Create and freeze a market when its outcome is known or its deadline expires |
 | `create_order` / `cancel_order` | Reserve collateral or shares for a wallet order and release them on owner cancellation |
-| `expire_order` / `cancel_order_after_lock` | Relayer cleanup of expired or post-lock orders |
+| `cancel_order_after_lock` | Releases orders after the market leaves its live lifecycle |
 | `resolve_market_with_proof` | Resolve through TxOracle CPI |
 | `resolve_market_offchain` | Resolve trusted off-chain market types |
 | `confirm_market` / `void_market` | Finalize or void a market |

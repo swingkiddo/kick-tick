@@ -135,8 +135,6 @@ pub enum KickTickError {
     InvalidAccountData,
     #[msg("Order is not open")]
     OrderNotOpen,
-    #[msg("Order expiry has not been reached")]
-    OrderNotExpired,
     #[msg("Order parameters do not match")]
     InvalidOrder,
     #[msg("Invalid collateral mint")]

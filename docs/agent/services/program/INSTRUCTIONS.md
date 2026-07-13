@@ -78,10 +78,10 @@ MarketVault to the user's available collateral.
 ### `create_order`
 
 Creates `OrderAccount` at `['order', owner, nonce]` for a binary Open market.
-The owner supplies side, outcome index, price, quantity, nonce, and expiry. The
-expiry must be in the future and no later than the market deadline; price must
-be 100..=9,900 bps on a 100-bps tick, and quantity must be at least 100 base
-units.
+The owner supplies side, outcome index, price, quantity, and nonce. The order
+inherits the market lifetime and is accepted only while the market is `Open`
+and before its deadline; price must be 100..=9,900 bps on a 100-bps tick, and
+quantity must be at least 100 base units.
 
 A BUY moves `ceil(quantity × price_bps / 10_000)` from available balance into
 the exact `reserved_collateral` stored on the order. A SELL locks the requested
@@ -94,13 +94,6 @@ Position.
 Owner-only cancellation for an Open or Partial order. It returns the exact
 remaining BUY reserve to available balance or unlocks the remaining SELL
 shares, marks the order Cancelled, and closes the Order PDA to the owner.
-
-### `expire_order`
-
-Relayer-only cleanup after `order.expires_at`. It releases remaining reserves
-or locked shares, marks the order Expired, and closes the Order PDA to the
-relayer. The durable relayer cleanup queue invokes this instruction; local
-order state must not become terminal before chain confirmation.
 
 ### `cancel_order_after_lock`
 
@@ -221,7 +214,6 @@ handled. It closes the MarketVault to the selected recipient.
 | `split` / `merge` | User | Converts USDC to/from a binary complete set |
 | `create_order` | User | Reserves BUY collateral or SELL shares |
 | `cancel_order` | User | Releases and closes an active order |
-| `expire_order` | Config relayer | Releases an expired order and closes it to relayer |
 | `cancel_order_after_lock` | Config relayer | Releases a post-lock order and closes it to owner |
 | `init_market` | Config admin | Creates Open Market and vault |
 | `lock_market` | Authority | Freezes market |
