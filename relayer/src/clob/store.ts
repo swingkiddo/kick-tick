@@ -219,8 +219,8 @@ export class ClobStore {
 
   cancelOrder(id: string, owner?: string, status: OrderStatus = "CANCELLED"): boolean {
     const result = owner
-      ? this.db.prepare("UPDATE orders SET status=?, pending_quantity='0', updated_at=? WHERE id=? AND owner=? AND status IN ('OPEN','PARTIAL')").run(status, Date.now(), id, owner)
-      : this.db.prepare("UPDATE orders SET status=?, pending_quantity='0', updated_at=? WHERE id=? AND status IN ('OPEN','PARTIAL')").run(status, Date.now(), id);
+      ? this.db.prepare("UPDATE orders SET status=?, updated_at=? WHERE id=? AND owner=? AND status IN ('OPEN','PARTIAL') AND pending_quantity='0'").run(status, Date.now(), id, owner)
+      : this.db.prepare("UPDATE orders SET status=?, updated_at=? WHERE id=? AND status IN ('OPEN','PARTIAL') AND pending_quantity='0'").run(status, Date.now(), id);
     return result.changes === 1;
   }
 
@@ -280,6 +280,11 @@ export class ClobStore {
   /** Atomically reserves order quantities and records a durable fill before chain submission. */
   reserveFill(fill: Fill, quantities: ReadonlyMap<string, bigint>): void {
     this.db.transaction(() => {
+      const nextSequence = this.nextFillSequence(fill.market);
+      if (nextSequence === undefined) throw new Error(`market ${fill.market} has an unresolved fill`);
+      if (fill.market_sequence !== nextSequence) {
+        throw new Error(`fill ${fill.id} sequence ${fill.market_sequence} is stale; expected ${nextSequence}`);
+      }
       for (const [id, quantity] of quantities) {
         const order = this.getOrder(id);
         if (!order || !["OPEN", "PARTIAL"].includes(order.status) || order.remaining_quantity - order.pending_quantity < quantity) throw new Error(`cannot reserve order ${id}`);
@@ -305,13 +310,11 @@ export class ClobStore {
       if (!fill || fill.status === "CONFIRMED" || fill.status === "FAILED_FINAL") return;
       for (const orderId of new Set([...fill.maker_order_ids, ...fill.taker_order_ids])) {
         const order = this.getOrder(orderId);
-        if (order) {
-          this.db.prepare("UPDATE orders SET pending_quantity=?, updated_at=? WHERE id=?").run(
-            String(order.pending_quantity >= fill.quantity ? order.pending_quantity - fill.quantity : 0n),
-            Date.now(),
-            orderId,
-          );
-        }
+        if (!order) throw new Error(`fill ${id} refers to missing order ${orderId}`);
+        if (order.pending_quantity < fill.quantity) throw new Error(`fill ${id} is not reserved on order ${orderId}`);
+        this.db.prepare("UPDATE orders SET pending_quantity=?, updated_at=? WHERE id=?").run(
+          String(order.pending_quantity - fill.quantity), Date.now(), orderId,
+        );
       }
       this.updateFill(id, "FAILED_FINAL", undefined, error);
     })();
@@ -321,6 +324,14 @@ export class ClobStore {
     this.db.transaction(() => {
       const fill = this.getFill(id);
       if (!fill || fill.status === "CONFIRMED") return;
+      if (!["MATCHED", "SUBMITTED", "UNKNOWN", "FAILED_RETRYABLE"].includes(fill.status)) {
+        throw new Error(`cannot confirm fill ${id} from ${fill.status}`);
+      }
+      const market = this.getMarket(fill.market);
+      if (!market) throw new Error(`fill ${id} refers to missing market ${fill.market}`);
+      if (market.chain_fill_sequence !== fill.market_sequence) {
+        throw new Error(`cannot confirm fill ${id} sequence ${fill.market_sequence}; local market expects ${market.chain_fill_sequence}`);
+      }
       const ids = [...fill.maker_order_ids, ...fill.taker_order_ids];
       const uniqueIds = [...new Set(ids)];
       for (const orderId of uniqueIds) {
@@ -328,13 +339,16 @@ export class ClobStore {
         if (!row) throw new Error(`fill ${id} refers to missing order ${orderId}`);
         const next = row.remaining_quantity - fill.quantity;
         if (next < 0n) throw new Error(`fill ${id} exceeds remaining quantity for ${orderId}`);
-        const pending = row.pending_quantity >= fill.quantity ? row.pending_quantity - fill.quantity : 0n;
+        if (row.pending_quantity < fill.quantity) throw new Error(`fill ${id} is not reserved on order ${orderId}`);
+        const pending = row.pending_quantity - fill.quantity;
         this.db.prepare("UPDATE orders SET remaining_quantity=?, pending_quantity=?, status=?, updated_at=? WHERE id=?").run(
           String(next), String(pending), next === 0n ? "FILLED" : "PARTIAL", Date.now(), orderId,
         );
       }
       this.updateFill(id, "CONFIRMED");
-      this.db.prepare("UPDATE markets SET chain_fill_sequence = CAST(chain_fill_sequence AS INTEGER) + 1, updated_at=? WHERE market=?").run(Date.now(), fill.market);
+      this.db.prepare("UPDATE markets SET chain_fill_sequence=?, updated_at=? WHERE market=?").run(
+        String(fill.market_sequence + 1n), Date.now(), fill.market,
+      );
     })();
   }
 
@@ -342,12 +356,16 @@ export class ClobStore {
   releaseFill(id: string, error: string): void {
     this.db.transaction(() => {
       const fill = this.getFill(id);
-      if (!fill || fill.status === "CONFIRMED") return;
+      if (!fill || fill.status === "CONFIRMED" || fill.status === "FAILED_FINAL") return;
       for (const orderId of new Set([...fill.maker_order_ids, ...fill.taker_order_ids])) {
         const order = this.getOrder(orderId);
-        if (order) this.db.prepare("UPDATE orders SET pending_quantity=?, updated_at=? WHERE id=?").run(String(order.pending_quantity >= fill.quantity ? order.pending_quantity - fill.quantity : 0n), Date.now(), orderId);
+        if (!order) throw new Error(`fill ${id} refers to missing order ${orderId}`);
+        if (order.pending_quantity < fill.quantity) throw new Error(`fill ${id} is not reserved on order ${orderId}`);
+        this.db.prepare("UPDATE orders SET pending_quantity=?, updated_at=? WHERE id=?").run(
+          String(order.pending_quantity - fill.quantity), Date.now(), orderId,
+        );
       }
-      this.updateFill(id, "FAILED_RETRYABLE", undefined, error);
+      this.updateFill(id, "FAILED_FINAL", undefined, error);
     })();
   }
 
@@ -360,10 +378,20 @@ export class ClobStore {
     return (this.db.prepare("SELECT * FROM fills WHERE status IN ('MATCHED','SUBMITTED','UNKNOWN','FAILED_RETRYABLE') ORDER BY market, market_sequence").all() as Row[]).map(asFill);
   }
 
-  /** Allocates sequences after already-reserved fills, not only after confirmed fills. */
-  nextFillSequence(market: string, confirmedSequence: bigint): bigint {
-    const row = this.db.prepare("SELECT COUNT(*) AS count FROM fills WHERE market=? AND status IN ('MATCHED','SUBMITTED')").get(market) as { count: number };
-    return confirmedSequence + BigInt(row.count);
+  /** Returns the next contiguous sequence, or blocks matching behind an unresolved submission. */
+  nextFillSequence(marketAddress: string): bigint | undefined {
+    const market = this.getMarket(marketAddress);
+    if (!market) throw new Error(`unknown market ${marketAddress}`);
+    const fills = (this.db.prepare(`SELECT market_sequence,status FROM fills
+      WHERE market=? AND status IN ('MATCHED','SUBMITTED','UNKNOWN','FAILED_RETRYABLE')
+      ORDER BY market_sequence`).all(marketAddress) as Row[]);
+    if (!fills.length) return market.chain_fill_sequence;
+    const sequence = bigint(fills[0].market_sequence);
+    if (sequence !== market.chain_fill_sequence) {
+      throw new Error(`market ${marketAddress} has unresolved sequence ${sequence}; expected ${market.chain_fill_sequence}`);
+    }
+    if (fills.length > 1) throw new Error(`market ${marketAddress} has multiple active fills`);
+    return undefined;
   }
 
   private updateFill(id: string, status: FillStatus, txSignature?: string, error?: string): void {

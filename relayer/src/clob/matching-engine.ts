@@ -41,22 +41,20 @@ export class MatchingEngine {
   match(market: MarketRecord, nowSeconds = Math.floor(Date.now() / 1000)): MatchResult {
     const expired_order_ids = this.store.listExpiredOrders(nowSeconds).map(order => order.id);
     if (market.state !== "OPEN" || nowSeconds >= market.expires_at - 2) return { fills: [], expired_order_ids };
+    const sequence = this.store.nextFillSequence(market.market, market.chain_fill_sequence);
     const fills: Fill[] = [];
-    let sequence = this.store.nextFillSequence(market.market, market.chain_fill_sequence);
-
-    // Repeat until neither direct nor complete-set matching can progress. Re-read
-    // after every reservation so pending quantity participates in availability.
+    let nextSequence = sequence;
     for (;;) {
       const orders = this.store.listOpenOrders(market.market).filter(order => available(order) > 0n && order.expires_at > nowSeconds);
-      const direct = this.nextDirect(market, orders, sequence);
-      const complete = direct ? undefined : this.nextCompleteSet(market, orders, sequence);
+      const direct = this.nextDirect(market, orders, nextSequence);
+      const complete = direct ? undefined : this.nextCompleteSet(market, orders, nextSequence);
       const fill = direct ?? complete;
       if (!fill) break;
       const quantities = new Map<string, bigint>();
       for (const id of [...fill.maker_order_ids, ...fill.taker_order_ids]) quantities.set(id, fill.quantity);
       this.store.reserveFill(fill, quantities);
       fills.push(fill);
-      sequence++;
+      nextSequence++;
     }
     return { fills, expired_order_ids };
   }

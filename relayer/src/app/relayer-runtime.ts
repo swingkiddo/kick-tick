@@ -376,7 +376,7 @@ export async function runRelayer(): Promise<void> {
     }
   })();
 
-  const scheduler = new RelayerScheduler({ fixtureWatcher, marketTrigger, marketActions, anchorClient, orderCleanup, rpcConnection, wsServer, summarize: actionSummary });
+  const scheduler = new RelayerScheduler({ fixtureWatcher, marketTrigger, marketActions, anchorClient, orderCleanup, fillSettlement, rpcConnection, wsServer, summarize: actionSummary });
   if (!clobOnlyMode) scheduler.start();
   registerShutdown({
     stopSchedulers: () => scheduler.stop(),

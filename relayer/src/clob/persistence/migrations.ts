@@ -110,4 +110,39 @@ export const MIGRATIONS: readonly Migration[] = [
         WHERE status IN ('PENDING', 'RUNNING', 'FAILED');
       CREATE INDEX IF NOT EXISTS order_cleanup_pending ON order_cleanup(status, market, created_at);`,
   },
+  {
+    version: 6,
+    name: "numeric_fill_sequence",
+    sql: `
+      DROP INDEX fills_market_sequence;
+      DROP INDEX fills_pending;
+      CREATE TABLE fills_next (
+        id TEXT PRIMARY KEY,
+        market TEXT NOT NULL REFERENCES markets(market),
+        market_sequence INTEGER NOT NULL CHECK (market_sequence >= 0),
+        kind TEXT NOT NULL,
+        maker_order_ids TEXT NOT NULL,
+        taker_order_ids TEXT NOT NULL,
+        buyer TEXT,
+        seller TEXT,
+        outcome_index INTEGER,
+        prices_bps TEXT NOT NULL,
+        quantity TEXT NOT NULL,
+        status TEXT NOT NULL,
+        tx_signature TEXT,
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO fills_next SELECT
+        id, market, CAST(market_sequence AS INTEGER), kind, maker_order_ids, taker_order_ids,
+        buyer, seller, outcome_index, prices_bps, quantity, status, tx_signature, error, created_at, updated_at
+      FROM fills;
+      DROP TABLE fills;
+      ALTER TABLE fills_next RENAME TO fills;
+      CREATE UNIQUE INDEX fills_market_sequence ON fills(market, market_sequence);
+      CREATE INDEX fills_pending ON fills(status, market);
+      CREATE INDEX fills_active_sequence ON fills(market, market_sequence)
+        WHERE status IN ('MATCHED', 'SUBMITTED', 'UNKNOWN');`,
+  },
 ];

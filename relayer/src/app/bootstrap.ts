@@ -53,7 +53,14 @@ export function bootstrapInfrastructure(config: Config): RelayerInfrastructure {
     },
   });
 
-  fillSettlement.on("confirmed", fill => { if (fill) clobWsApi.publishMarket(fill.market); });
+  fillSettlement.on("confirmed", fill => {
+    if (!fill) return;
+    clobWsApi.publishMarket(fill.market);
+    const market = clobStore.getMarket(fill.market);
+    if (!market || market.state !== "OPEN") return;
+    const next = matchingEngine.match(market).fills[0];
+    if (next) void fillSettlement.submit(next).catch(() => undefined);
+  });
   fillSettlement.on("failed", fill => { if (fill) clobWsApi.publishMarket(fill.market); });
 
   return { rpcConnection, wsServer, txlineClient, anchorClient, clobStore, matchingEngine, fillSettlement, orderCleanup, clobLifecycle, clobWsApi };

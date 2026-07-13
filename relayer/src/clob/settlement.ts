@@ -6,14 +6,22 @@ import type { Fill } from "../domain/settlement/types";
 /** One queue per market prevents Solana account lock contention while separate markets run concurrently. */
 export class FillSettlementQueue extends EventEmitter {
   private readonly tails = new Map<string, Promise<void>>();
+  private readonly queued = new Map<string, Promise<void>>();
 
   constructor(private readonly store: ClobStore, private readonly anchor: AnchorClient) { super(); }
 
   submit(fill: Fill): Promise<void> {
+    const existing = this.queued.get(fill.id);
+    if (existing) return existing;
     const previous = this.tails.get(fill.market) ?? Promise.resolve();
     const next = previous.catch(() => undefined).then(() => this.settle(fill));
     this.tails.set(fill.market, next);
-    return next.finally(() => { if (this.tails.get(fill.market) === next) this.tails.delete(fill.market); });
+    const queued = next.finally(() => {
+      if (this.tails.get(fill.market) === next) this.tails.delete(fill.market);
+      if (this.queued.get(fill.id) === queued) this.queued.delete(fill.id);
+    });
+    this.queued.set(fill.id, queued);
+    return queued;
   }
 
   /** Wait until all fills already queued for a market have reached a terminal state. */
@@ -27,6 +35,9 @@ export class FillSettlementQueue extends EventEmitter {
   }
 
   private async settle(fill: Fill): Promise<void> {
+    const current = this.store.getFill(fill.id);
+    if (!current || !["MATCHED", "FAILED_RETRYABLE"].includes(current.status)) return;
+    fill = current;
     const market = this.store.getMarket(fill.market);
     const nowSeconds = Math.floor(Date.now() / 1000);
     if (!market || market.state !== "OPEN" || nowSeconds >= market.expires_at) {
@@ -78,11 +89,12 @@ export class FillSettlementQueue extends EventEmitter {
   async reconcile(): Promise<{ confirmed: string[]; retry: string[] }> {
     const confirmed: string[] = [], retry: string[] = [];
     for (const fill of this.store.listPendingFills()) {
+      if (this.queued.has(fill.id)) continue;
       const next = await this.anchor.getNextFillSequence(fill.market);
       if (next > fill.market_sequence) {
         this.store.confirmFill(fill.id);
         confirmed.push(fill.id);
-      } else {
+      } else if (next === fill.market_sequence && (fill.status === "MATCHED" || fill.status === "FAILED_RETRYABLE")) {
         retry.push(fill.id);
       }
     }

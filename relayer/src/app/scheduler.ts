@@ -2,6 +2,7 @@ import type { Connection } from "@solana/web3.js";
 import type { WsServer } from "../api/ws-server";
 import type { AnchorClient } from "../clients/anchor-client";
 import type { OrderCleanupProcessor } from "../clob/cleanup";
+import type { FillSettlementQueue } from "../clob/settlement";
 import type { FixtureWatcher } from "../market/fixture-watcher";
 import type { MarketActionExecutor } from "../market/action-executor";
 import type { MarketTrigger, TriggerAction } from "../market/triggers";
@@ -12,6 +13,7 @@ export interface SchedulerDependencies {
   marketActions: MarketActionExecutor;
   anchorClient: AnchorClient;
   orderCleanup: OrderCleanupProcessor;
+  fillSettlement: FillSettlementQueue;
   rpcConnection: Connection;
   wsServer: WsServer;
   summarize: (actions: TriggerAction[]) => string;
@@ -23,7 +25,7 @@ export class RelayerScheduler {
   constructor(private readonly dependencies: SchedulerDependencies) {}
 
   start(): void {
-    const { fixtureWatcher, marketTrigger, marketActions, anchorClient, orderCleanup, rpcConnection, wsServer, summarize } = this.dependencies;
+    const { fixtureWatcher, marketTrigger, marketActions, anchorClient, orderCleanup, fillSettlement, rpcConnection, wsServer, summarize } = this.dependencies;
     this.timers.push(setInterval(() => {
       for (const matchState of fixtureWatcher.getAllFixtures()) {
         try {
@@ -37,6 +39,7 @@ export class RelayerScheduler {
         }
       }
       marketActions.recover(anchorClient).catch(error => console.warn("Periodic market lifecycle recovery failed:", error instanceof Error ? error.message : error));
+      fillSettlement.reconcile().catch(error => console.warn("Periodic fill reconciliation failed:", error instanceof Error ? error.message : error));
     }, 5_000));
     this.timers.push(setInterval(() => {
       orderCleanup.enqueueExpired();

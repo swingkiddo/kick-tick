@@ -31,7 +31,7 @@ export class ClobRecovery {
         this.store.cancelFill(fill.id, reason);
         continue;
       }
-      if (fill.status === "MATCHED" || next === fill.market_sequence) {
+      if (next === fill.market_sequence && (fill.status === "MATCHED" || fill.status === "FAILED_RETRYABLE")) {
         retry_fills.push(fill.id);
       }
     }
