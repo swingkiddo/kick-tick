@@ -225,6 +225,25 @@ released when the order becomes fully filled. Either settlement path changes a
 fully consumed order to Filled and decrements its Position's `active_orders`
 exactly once; partial fills leave the counter unchanged.
 
+### `settle_merge`
+
+Settles two active SELL orders for complementary outcomes in a binary Open
+market. The relayer supplies the next `fill_seq`, the shared quantity, and
+typed `yes` and `no` participant account groups. Each group contains `owner`,
+`account`, `vault`, `position`, and `order`; YES and NO are derived from the
+validated order outcome indices rather than supplied in account data.
+
+The instruction requires distinct participants, valid user-vault custody,
+Position and Order PDAs, SELL orders for outcomes 0 and 1, enough locked
+shares, and `yes.price_bps + no.price_bps <= 10_000`. It burns equal quantities
+of YES and NO shares, pays the sellers from MarketVault, and decreases both
+`Market.collateral` and the vault by the quantity. The NO seller receives the
+floor-rounded price cost; the remaining base units go to the YES seller, which
+ensures both sellers receive at least their limit price and total payout equals
+the released collateral. A full fill marks each order Filled and decrements its
+Position's `active_orders` once; every accepted fill increments
+`Market.fill_sequence` once.
+
 ## Redemption and cleanup
 
 ### `claim`

@@ -57,6 +57,7 @@ Full details: `program/ARCHITECTURE.md`
 | `void_market` | Void an Open or Locked market |
 | `settle_complete_set` | Create a binary complete set for a fill |
 | `settle_share_trade` | Transfer shares between buyer and seller |
+| `settle_merge` | Settle complementary binary SELL orders by merging their locked shares |
 | `split` / `merge` | Convert exact collateral to/from binary YES+NO complete sets |
 | `claim` | Pay winning/voided shares to a user |
 | `cleanup_position` / `close_market_vault` | Reclaim terminal account rent |
@@ -73,7 +74,8 @@ Full details: `program/ARCHITECTURE.md`
   relayer should lock it immediately when an event makes the outcome
   determinable; after the deadline, any caller may perform the timeout lock.
 - **CLOB trading:** The relayer matches signed orders off-chain and submits
-  complete-set or share-trade fills through the relayer-authorized instructions.
+  complete-set, share-trade, or complementary SELL merge fills through the
+  relayer-authorized instructions.
 - **Exact reserves:** BUY orders store a ceil-based `reserved_collateral` value;
   fills, owner cancellation, and market-terminal cleanup consume or release
   that stored amount exactly.

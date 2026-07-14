@@ -58,10 +58,10 @@ Required verification: assert the inequality after deposit, withdrawal, order
 creation, partial/full fill, cancellation, expiry, split, merge, and claim.
 
 Current enforcement: `validate_user_custody` is the shared precondition for
-every user-collateral path. Deposit, withdrawal, split, merge, complete-set
-fills, share trades, and claims also assert the exact ledger/vault delta after
-the token transfer. Unsolicited vault surplus remains uncredited and cannot be
-spent.
+every user-collateral path. Deposit, withdrawal, split, user `merge`,
+`settle_merge`, complete-set fills, share trades, and claims also assert the
+exact ledger/vault delta after the token transfer. Unsolicited vault surplus
+remains uncredited and cannot be spent.
 
 ### KT-INV-ORDER-001 — Every BUY reserve has one exact owner and obligation
 
@@ -182,8 +182,11 @@ market collateral during a direct share trade.
 Required verification: cover split, MINT, direct trade, MERGE, rounding,
 partial order fills, binary markets, and any future generalized N-outcome path.
 
-Current enforcement: binary split, merge, and complete-set settlement implement
-these deltas. Ternary complete-set trading is not supported.
+Current enforcement: binary split, user `merge`, `settle_merge`, and
+complete-set settlement implement these deltas. `settle_merge` validates two
+distinct participants with complementary active SELL orders, then burns equal
+locked YES and NO quantities while reducing collateral by that quantity.
+Ternary complete-set trading is not supported.
 
 ### KT-INV-MARKET-001 — Accounted market collateral is vault-backed
 
@@ -213,8 +216,8 @@ Terminal cleanup may transfer the unaccounted surplus only after
 vault atomically. Unsolicited transfers therefore cannot block cleanup.
 
 Current enforcement: `validate_market_liability` is the shared precondition
-for split, merge, complete-set settlement, claim, terminal dust sweep, and
-market-vault close. Liability-changing operations assert exact
+for split, user `merge`, `settle_merge`, complete-set settlement, claim,
+terminal dust sweep, and market-vault close. Liability-changing operations assert exact
 `Market.collateral` and `MarketVault.amount` deltas. Terminal cleanup separately
 asserts that the full vault balance, including unaccounted surplus, was
 transferred while the remaining liability and vault balance both became zero.
