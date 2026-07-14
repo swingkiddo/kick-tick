@@ -96,7 +96,7 @@ Market
 ├── market_seq: u64
 ├── params: MarketParams
 ├── outcome_count: u8
-├── status: Open | Locked | ResolvedPending | Resolved | Voided
+├── status: Open | Locked | Resolved | Voided
 ├── winner: Option<u8>
 ├── expires_at: i64
 ├── resolved_at: i64

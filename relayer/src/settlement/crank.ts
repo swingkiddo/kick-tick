@@ -188,8 +188,6 @@ export class Crank extends EventEmitter {
         return this.executeSettleOnchain(fixtureId, marketSeq, action);
       case "resolve_market_offchain":
         return this.executeSettleOffchain(fixtureId, marketSeq, action);
-      case "confirm_market":
-        return this.executeConfirmMarket(fixtureId, marketSeq, action);
     }
   }
 
@@ -477,31 +475,4 @@ export class Crank extends EventEmitter {
     }
   }
 
-  private async executeConfirmMarket(
-    fixtureId: number,
-    marketSeq: number,
-    action: TriggerAction & { type: "confirm_market" },
-  ): Promise<string> {
-    const marketAddress = AnchorClient.deriveMarketPda(
-      BigInt(fixtureId),
-      AnchorClient.marketTypeIndex(action.marketType),
-      BigInt(marketSeq),
-      this.anchorClient.programId,
-    )[0].toBase58();
-    this.emitStatus(fixtureId, marketSeq, "confirm_market", "pending");
-
-    try {
-      const txSig = await this.executeWithRetry(() =>
-        this.anchorClient.confirmMarket(marketAddress),
-      );
-
-      this.emitStatus(fixtureId, marketSeq, "confirm_market", "confirmed", txSig);
-      return txSig;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.emitStatus(fixtureId, marketSeq, "confirm_market", "failed", undefined, msg);
-      this.emit("error", err instanceof Error ? err : new Error(String(err)), action);
-      throw err;
-    }
-  }
 }

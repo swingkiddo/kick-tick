@@ -51,7 +51,7 @@ export class AccountReader {
   async getMarketState(address: string): Promise<MarketRecord["state"]> {
     const account = await (this.context.program.account as any).market.fetch(new PublicKey(address));
     const variant = typeof account.status === "string" ? account.status : Object.keys(account.status ?? {})[0];
-    const states: Record<string, MarketRecord["state"]> = { open: "OPEN", locked: "LOCKED", resolvedPending: "RESOLVED_PENDING", resolved: "RESOLVED", voided: "VOIDED" };
+    const states: Record<string, MarketRecord["state"]> = { open: "OPEN", locked: "LOCKED", resolved: "RESOLVED", voided: "VOIDED" };
     const state = states[variant];
     if (!state) throw new AnchorClientError(`unknown on-chain market status ${String(variant)}`);
     return state;

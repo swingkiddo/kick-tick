@@ -52,7 +52,6 @@ export class AnchorClient {
   lockMarket(address: string): Promise<string> { return this.markets.lockMarket(address); }
   resolveMarketWithProof(address: string, proof: SettleProofArgs): Promise<string> { return this.markets.resolveMarketWithProof(address, proof); }
   resolveMarketOffchain(address: string, winner: number): Promise<string> { return this.markets.resolveMarketOffchain(address, winner); }
-  confirmMarket(address: string): Promise<string> { return this.markets.confirmMarket(address); }
   fetchConfig(): Promise<any> { return this.accounts.fetchConfig(); }
   fetchMatch(address: PublicKey): Promise<any> { return this.accounts.fetchMatch(address); }
   fetchMatchRecord(address: PublicKey): Promise<OnChainMatch> { return this.accounts.fetchMatchRecord(address); }

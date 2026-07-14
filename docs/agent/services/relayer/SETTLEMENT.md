@@ -90,15 +90,15 @@ crank.executeTriggerActions([...])
   │     returns both canonical participant key/period pairs
   │
   ├── proof-gatherer.gatherProof(fixtureId, seq, expectedLeaves)
-  │     └── txline-client.getStatValidation(fixtureId, seq, statKey, statKey2)
-  │           └── raw GET /stat-validation → two authenticated ScoreStat leaves
-  │                 (the pinned SDK's legacy value/time mapper is bypassed)
+  │     ├── V3: GET /scores/stat-validation-v3?statKeys=A,B
+  │     │     └── one stored payload with two authenticated leaves and one multiproof
+  │     └── V2 rollout compatibility: GET /scores/stat-validation
   │
   ├── assemble proof args and predicate
   │
   ├── anchor-client.resolveMarketWithProof(args)
-  │     └── Solana tx: resolve_market_with_proof
-  │           ├── CPI: txoracle::validate_stat
+  │     └── Solana tx: resolve_market_with_proof[_v3]
+  │           ├── CPI: txoracle::validate_stat_v3 (or explicit V2 compatibility)
   │           └── CU limit: 1,400,000
   │
   └── anchor-client.resolveMarketOffchain(winner)
@@ -132,7 +132,7 @@ event/no score. An `Add` predicate alone cannot identify the winning side.
 ## Proof Data Structure
 
 ```typescript
-interface SettleProofArgs {
+interface SettleProofArgsV3 {
   ts: number;
   fixtureSummary: {
     fixtureId: number;
@@ -141,12 +141,32 @@ interface SettleProofArgs {
   };
   fixtureProof: ProofNode[];
   mainTreeProof: ProofNode[];
-  predicate: { threshold: number; comparison: "GreaterThan" };
-  statA: StatTermData;
-  statB?: StatTermData;  // ternary markets
-  op?: "Add";            // ternary markets
+  eventStatRoot: number[];
+  leaves: Array<{ stat: ScoreStat; statProof: ProofNode[] }>;
+  multiproofHashes: ProofNode[];
+  leafIndices: number[];
 }
 ```
+
+`leaves`, `leafIndices`, and `multiproofHashes` preserve API order and integer
+values. The relayer validates their lengths, canonical participant order,
+fixture summary, root, timestamp range, and exact selected sequence before
+persisting the raw payload plus SHA-256 identity. Retry and restart load that
+stored payload; a different response for the same fixture/sequence/stat-key
+tuple is an identity violation.
+
+## V2/V3 rollout policy
+
+`TXORACLE_PROOF_VERSION` accepts only `v2` or `v3` and currently defaults to
+`v2` until V3 devnet CPI, compute-unit, and transaction-size verification is
+recorded for Task 7.2. Startup logs the selected version and states that
+fallback is disabled. A malformed or cryptographically invalid V3 payload
+fails the resolution attempt without requesting V2.
+
+TxOracle V3 errors `LengthMismatch`, `InvalidMultiproof`, `MissingProofNode`,
+and `InvalidProofPath` map to an invalid-proof failure. Infrastructure/CPI
+failures map separately. A false predicate is a successful authenticated
+evaluation and selects the defined negative/no-event outcome.
 
 ### Stat-key and period mapping
 
@@ -271,14 +291,12 @@ All market-resolution transactions use `ComputeBudgetProgram.setComputeUnitLimit
 ### Finality
 
 ```
-resolve_market_with_proof / resolve_market_offchain → ResolvedPending
-  ↓ (immediate)
-confirm_market → Resolved
+resolve_market_with_proof / resolve_market_offchain → Resolved
 ```
 
-Timeout handler checks every 5s for markets in `ResolvedPending` state and
-confirms them when the current market policy allows it. The current on-chain
-Config has `finality_delay = 0`, so confirmation is immediate after resolution.
+Resolution is terminal in the same transaction. The relayer is the explicit
+trust boundary for `resolve_market_offchain`; proof-backed resolution remains
+authenticated by TxOracle CPI.
 
 ### Error Recovery
 

@@ -49,9 +49,9 @@ Full details: `program/ARCHITECTURE.md`
 | `create_order` / `cancel_order` | Reserve collateral or shares for a wallet order and release them on owner cancellation |
 | `cleanup_order` | Permissionlessly releases active orders after lock or at the exact market deadline |
 | `close_filled_order` | Permissionlessly closes a zero-balance Filled Order PDA to its owner |
-| `resolve_market_with_proof` | Resolve through TxOracle CPI |
+| `resolve_market_with_proof` / `_v3` | Resolve through explicit TxOracle V2 compatibility or V3 multiproof CPI |
 | `resolve_market_offchain` | Resolve trusted off-chain market types |
-| `confirm_market` / `void_market` | Finalize or void a market |
+| `void_market` | Void an Open or Locked market |
 | `settle_complete_set` | Create a binary complete set for a fill |
 | `settle_share_trade` | Transfer shares between buyer and seller |
 | `split` / `merge` | Convert exact collateral to/from binary YES+NO complete sets |
@@ -60,9 +60,12 @@ Full details: `program/ARCHITECTURE.md`
 
 ### Settlement Models
 
-- **On-chain:** `resolve_market_with_proof` → CPI `txoracle::validate_stat` with Merkle proof accounts. Binary/ternary predicates per MarketType.
+- **On-chain:** `resolve_market_with_proof_v3` → CPI
+  `txoracle::validate_stat_v3` with one two-participant multiproof. V2 remains
+  an explicit rollout path until devnet CU and transaction-size verification
+  is handed to Task 7.2.
 - **Off-chain:** `resolve_market_offchain` → relayer sets outcome for PenaltyShot and VARCheck.
-- **Confirm:** `confirm_market` finalizes a market after resolution.
+- **Resolution:** proof-backed and trusted off-chain resolution finalize a Locked market atomically.
 - **Locking:** A market is open for trading while its outcome is uncertain. The
   relayer should lock it immediately when an event makes the outcome
   determinable; after the deadline, any caller may perform the timeout lock.
@@ -83,7 +86,7 @@ those predicates.
 
 ### Market Types
 
-**On-chain (CPI validate_stat):**
+**On-chain (CPI validate_stat_v3, with explicit V2 rollout compatibility):**
 - NextGoalSide, GoalInWindow, NextCorner, CornerInWindow
 - NextYellowCard, YellowCardInWindow, RedCardInMatch, PenaltyShootoutShot
 

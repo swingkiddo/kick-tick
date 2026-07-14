@@ -42,14 +42,14 @@ tags: [data-flow, SSE, CPI, WebSocket]
 │    • Shootout mode: PE status→sequential CLOB markets       │
 │    • Timeouts: deadline→drain fills, lock, resolve, confirm │
 │       │                                                     │
-│       ├──► proof-gatherer (GET /stat-validation)            │
+│       ├──► proof-gatherer (GET /stat-validation-v3)         │
 │       │       │                                             │
 │       │       ▼                                             │
 │       │   crank.ts (build tx → sign → send to devnet)     │
 │       │       │                                             │
 │       └──► ws-server.ts (WebSocket → frontend)             │
 └──────────┬────────────────────────────────────────────────┘
-           │ CPI validate_stat               │ WebSocket
+           │ CPI validate_stat_v3            │ WebSocket
            ▼                                 ▼
 ┌──────────────────────┐       ┌──────────────────────┐
 │ Solana Devnet        │       │ Frontend (Next.js)    │
@@ -59,10 +59,9 @@ tags: [data-flow, SSE, CPI, WebSocket]
 │   init_market        │       │ Market/order views    │
 │   lock_market        │       │ Live orderbook        │
 │   resolve_market_*   │       │                       │
-│   confirm_market     │       │ Wallet: Phantom/Solflare│
 │   claim / withdraw   │       │                       │
 │ txoracle program     │       │ CLOB data, not demo   │
-│   validate_stat (CPI)│       │                       │
+│   validate_stat_v3   │       │                       │
 └──────────────────────┘       └──────────────────────┘
 ```
 
@@ -74,9 +73,12 @@ tags: [data-flow, SSE, CPI, WebSocket]
    an open market's outcome first stops CLOB intake and locks the market; the
    relayer then resolves it. Markets with no determining event stay open until
    their deadline.
-4. **Proof Fetch:** Relayer fetches Merkle proof from `/api/scores/stat-validation`
+4. **Proof Fetch:** Relayer fetches and durably identifies one participant
+   multiproof from `/api/scores/stat-validation-v3`; V2 is selected only by the
+   explicit rollout configuration.
 5. **Crank:** Relayer builds Solana transaction, signs with keypair, sends to devnet
-6. **CPI:** `resolve_market_with_proof` instruction calls `txoracle::validate_stat` with proof accounts
+6. **CPI:** `resolve_market_with_proof_v3` calls
+   `txoracle::validate_stat_v3`; malformed V3 data never falls back to V2.
 7. **WebSocket:** Relayer pushes market status updates to frontend
 8. **Frontend:** User sees live market state, places bets via wallet
 

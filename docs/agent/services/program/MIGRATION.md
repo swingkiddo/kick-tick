@@ -130,8 +130,8 @@ state.
 ### Market — 98 bytes
 
 The Phase 0 Market fields and allocated length remain 98 bytes. The serialized
-meaning is nevertheless incompatible because `MarketStatus::ResolvedPending`
-will be removed:
+meaning is nevertheless incompatible because the obsolete pending-resolution
+status has been removed:
 
 ```text
 Open = 0

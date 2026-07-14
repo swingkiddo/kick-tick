@@ -217,16 +217,6 @@ export class MarketTrigger extends EventEmitter {
 
     for (const [, market] of f.markets) {
       if (market.status !== "open") {
-        if (market.status === "settling" && market.settledAt) {
-          actions.push({
-            type: "confirm_market",
-            fixtureId,
-            matchPda: f.matchPda,
-            marketSeq: market.marketSeq,
-            marketType: market.marketType,
-          });
-          market.status = "settled";
-        }
         continue;
       }
 
@@ -234,6 +224,8 @@ export class MarketTrigger extends EventEmitter {
 
       market.status = "settling";
       market.settledAt = now;
+      // Resolution is terminal on-chain; no follow-up confirmation action is needed.
+      market.status = "settled";
 
       const seq = market.proofBoundarySeq ?? null;
 

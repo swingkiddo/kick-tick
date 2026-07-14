@@ -148,10 +148,12 @@ does not implement a fixed 15-second pre-deadline lock window.
 
 ### `resolve_market_with_proof`
 
-Resolves an oracle-backed market through CPI to TxOracle `validate_stat`. The
-caller supplies the proof accounts and `ValidateStatArgs`. The instruction
+Resolves an oracle-backed market through the rollout-compatible TxOracle V2
+CPI. `resolve_market_with_proof_v3` accepts the IDL 1.5.6
+`StatValidationInputV3` multiproof and calls `validate_stat_v3`. The caller
+supplies the proof accounts and selected proof payload. The instruction
 checks the market's captured oracle context and moves the market to
-`ResolvedPending` when the predicate succeeds.
+`Resolved` when the predicate succeeds.
 
 The instruction and its callers must implement the canonical per-market rules
 in `program/PREDICATES.md`: unmodified API leaves, cumulative Total baselines
@@ -159,18 +161,18 @@ for ordinary markets, PE `6001`/`6002` for shootout markets, both participant
 leaves where the predicate covers either side, and the exact determining or
 deadline-boundary TxLINE sequence.
 
+V3 binary markets evaluate one binary predicate over both participant leaves.
+V3 ternary markets reuse the identical authenticated payload for two CPI calls,
+changing only the single-leaf strategy; each CPI return value is decoded
+independently. TxOracle's four multiproof errors fail closed before `Market` is
+mutated, while a decoded `false` remains a valid predicate result.
+
 ### `resolve_market_offchain`
 
 Relayer-only resolution for `PenaltyShot` and `VARCheck`. It accepts a zero-
-based winner outcome index and moves the market to `ResolvedPending`.
+based winner outcome index and moves the market directly to `Resolved`.
 The relayer must derive that index from the correlated event and sequence in
 `program/PREDICATES.md`; a timeout is not permission to synthesize `No`.
-
-### `confirm_market`
-
-Finalizes a `ResolvedPending` market as `Resolved`. The current Config
-`finality_delay` is zero, so confirmation is immediate and is not delayed by
-the program.
 
 ### `void_market`
 
@@ -217,7 +219,7 @@ with the winning shares. For a Voided market it applies `void_payout_bps` to all
 shares. Claim requires `active_orders == 0` and zero `locked_shares` for every
 supported outcome. The payout reduces `Market.collateral` and the Position is
 marked `claimed` but remains on-chain, including for a losing zero-payout
-Position. A repeated claim and a `ResolvedPending` market are rejected.
+Position. A repeated claim and a non-terminal market are rejected.
 
 ### `cleanup_position`
 
@@ -259,7 +261,6 @@ is a zero-amount no-op.
 | `lock_market` | Authority | Freezes market |
 | `resolve_market_with_proof` | Resolver | CPI oracle resolution |
 | `resolve_market_offchain` | Config relayer | Trusted off-chain resolution |
-| `confirm_market` | Caller | Finalizes resolution |
 | `void_market` | Config admin | Voids market |
 | `settle_complete_set` | Config relayer | Creates binary complete sets |
 | `settle_share_trade` | Config relayer | Transfers shares between users |

@@ -15,7 +15,7 @@ export enum MarketType {
 
 export type MarketOutcome = "None" | "Yes" | "No" | "NoGoal" | "Home" | "Away" | "Cancelled";
 export type ResolvedMarketOutcome = Exclude<MarketOutcome, "None">;
-export type MarketState = "OPEN" | "LOCKING" | "LOCKED" | "RESOLVED_PENDING" | "RESOLVED" | "VOIDED";
+export type MarketState = "OPEN" | "LOCKING" | "LOCKED" | "RESOLVED" | "VOIDED";
 
 export interface MarketOpenParams {
   participant: number;
@@ -49,7 +49,6 @@ export type MarketCommand =
       type: "resolve_market_offchain";
       outcome: ResolvedMarketOutcome;
     })
-  | (MarketCommandBase & { type: "confirm_market" });
 
 /** Durable market entity returned by the current persistence boundary. */
 export interface MarketRecord {

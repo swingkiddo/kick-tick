@@ -1,16 +1,39 @@
 import { expect } from "chai";
+import { createHash } from "crypto";
 import { MarketType } from "../src/domain/markets";
 import { ProofGatherer } from "../src/settlement/proof-gatherer";
 
 const hash = (value: number): number[] => Array(32).fill(value);
-const node = (value: number) => ({ hash: hash(value), isRightSibling: false });
+const node = (bytes: number[], isRightSibling: boolean) => ({ hash: bytes, isRightSibling });
+
+function sha256(...chunks: Buffer[]): number[] {
+  const hash = createHash("sha256");
+  for (const chunk of chunks) hash.update(chunk);
+  return Array.from(hash.digest());
+}
+
+function hashStat(stat: { key: number; value: number; period: number }): number[] {
+  const key = Buffer.alloc(4);
+  key.writeUInt32LE(stat.key);
+  const value = Buffer.alloc(4);
+  value.writeInt32LE(stat.value);
+  const period = Buffer.alloc(4);
+  period.writeInt32LE(stat.period);
+  return sha256(key, value, period);
+}
 
 function validationPayload() {
+  const statToProve = { key: 1, value: 3, period: 0 };
+  const statToProve2 = { key: 2, value: 4, period: 0 };
+  const leaf1 = hashStat(statToProve);
+  const leaf2 = hashStat(statToProve2);
+  const eventStatRoot = sha256(Buffer.from(leaf1), Buffer.from(leaf2));
+  const subtreeSibling = hash(9);
   return {
     ts: 1_720_000_001_000,
-    statToProve: { key: 1, value: 3, period: 0 },
-    statToProve2: { key: 2, value: 4, period: 0 },
-    eventStatRoot: hash(1),
+    statToProve,
+    statToProve2,
+    eventStatRoot,
     summary: {
       fixtureId: 42,
       updateStats: {
@@ -18,12 +41,12 @@ function validationPayload() {
         minTimestamp: 1_720_000_000_000,
         maxTimestamp: 1_720_000_005_000,
       },
-      eventStatsSubTreeRoot: hash(2),
+      eventStatsSubTreeRoot: sha256(Buffer.from(eventStatRoot), Buffer.from(subtreeSibling)),
     },
-    statProof: [node(3)],
-    statProof2: [node(4)],
-    subTreeProof: [node(5)],
-    mainTreeProof: [node(6)],
+    statProof: [node(leaf2, true)],
+    statProof2: [node(leaf1, false)],
+    subTreeProof: [node(subtreeSibling, true)],
+    mainTreeProof: [],
   };
 }
 

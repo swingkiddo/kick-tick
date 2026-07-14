@@ -88,6 +88,7 @@ function winnerFromTernaryProof(
   submitted: SettleProofArgs,
   baseline: [number, number],
 ): number {
+  if (submitted.version === "v3") throw new Error("legacy regression expects V2 proof");
   const participant1 = submitted.statA.statToProve.value > baseline[0];
   const participant2 = (submitted.statB?.statToProve.value ?? baseline[1]) > baseline[1];
   if (participant1 && participant2) throw new Error("contradictory participant deltas");
@@ -163,10 +164,12 @@ describe("NextGoalSide exact-sequence regression matrix", () => {
 
       expect(result.requests).to.deep.equal([testCase.sequence]);
       expect(result.submissions).to.have.length(1);
-      expect(result.submissions[0].predicate.threshold).to.equal(testCase.baseline[0]);
-      expect(result.submissions[0].statA.statToProve.value).to.equal(testCase.values[0]);
-      expect(result.submissions[0].statB?.statToProve.value).to.equal(testCase.values[1]);
-      expect(result.submissions[0].op).to.equal(undefined);
+      const submitted = result.submissions[0];
+      if (submitted.version === "v3") throw new Error("legacy regression expects V2 proof");
+      expect(submitted.predicate.threshold).to.equal(testCase.baseline[0]);
+      expect(submitted.statA.statToProve.value).to.equal(testCase.values[0]);
+      expect(submitted.statB?.statToProve.value).to.equal(testCase.values[1]);
+      expect(submitted.op).to.equal(undefined);
     });
   }
 

@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import fs from "fs";
 import path from "path";
 import { PublicKey } from "@solana/web3.js";
+import type { OracleProofVersion } from "./settlement/proof-gatherer";
 
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 dotenv.config({ path: path.resolve(__dirname, "../.env"), override: true });
@@ -21,6 +22,7 @@ export interface Config {
   solanaPrivateKey: string;
   kicktickProgramId: PublicKey;
   txoracleProgramId: PublicKey;
+  txoracleProofVersion: OracleProofVersion;
   collateralMint: PublicKey;
   txlMint: PublicKey;
   wsPort: number;
@@ -30,6 +32,10 @@ export interface Config {
 }
 
 export function loadConfig(): Config {
+  const txoracleProofVersion = process.env.TXORACLE_PROOF_VERSION ?? "v2";
+  if (txoracleProofVersion !== "v2" && txoracleProofVersion !== "v3") {
+    throw new Error(`TXORACLE_PROOF_VERSION must be v2 or v3, got ${txoracleProofVersion}`);
+  }
   let solanaPrivateKey = process.env.SOLANA_PRIVATE_KEY || "";
   if (!solanaPrivateKey) {
     const configuredPath = process.env.SOLANA_KEYPAIR_PATH || "~/.config/solana/id.json";
@@ -59,6 +65,7 @@ export function loadConfig(): Config {
     txoracleProgramId: new PublicKey(
       process.env.TXORACLE_PROGRAM_ID || constants.txoracleProgramId
     ),
+    txoracleProofVersion,
     collateralMint: new PublicKey(
       process.env.COLLATERAL_MINT || constants.collateralMint
     ),

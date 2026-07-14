@@ -50,9 +50,11 @@ describe("Crank oracle settlement payload", () => {
       settlementSeq: 99,
     });
 
-    expect(submitted?.statA.statToProve).to.equal(statA);
-    expect(submitted?.statB?.statToProve).to.equal(statB);
-    expect(submitted?.predicate.threshold).to.equal(6);
-    expect(submitted?.op).to.equal("Add");
+    expect(submitted?.version).to.equal("v2");
+    if (!submitted || submitted.version === "v3") throw new Error("expected V2 proof");
+    expect(submitted.statA.statToProve).to.equal(statA);
+    expect(submitted.statB?.statToProve).to.equal(statB);
+    expect(submitted.predicate.threshold).to.equal(6);
+    expect(submitted.op).to.equal("Add");
   });
 });

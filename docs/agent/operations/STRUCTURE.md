@@ -60,7 +60,7 @@ tags: [structure, files, tree]
 #### Instructions
 `init_config`, `init_match`, `set_relayer`, `init_user`, `deposit`, `withdraw`,
 `init_market`, `lock_market`, `resolve_market_offchain`,
-`resolve_market_with_proof`, `confirm_market`, `void_market`,
+`resolve_market_with_proof`, `void_market`,
 `split`, `merge`, `settle_complete_set`,
 `settle_share_trade`, `claim`, `cleanup_position`, and `close_market_vault`.
 

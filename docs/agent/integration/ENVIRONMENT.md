@@ -51,6 +51,7 @@ relayer network configuration.
 | `SOLANA_KEYPAIR_PATH` | `~/.config/solana/id.json` | relayer |
 | `KICKTICK_PROGRAM_ID` | `LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND` | relayer |
 | `TXORACLE_PROGRAM_ID` | `6pW64gN1s2uqjHkn1unFeEjAwJkPGHoppGvS715wyP2J` | relayer |
+| `TXORACLE_PROOF_VERSION` | `v2` | Explicit `v2`/`v3` settlement rollout; never falls back per request |
 | `COLLATERAL_MINT` | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` | relayer and Config initialization |
 | `WS_PORT` | `8080` | relayer |
 | `CLOB_DB_PATH` | `/app/data/kicktick-clob.sqlite` | relayer SQLite database |

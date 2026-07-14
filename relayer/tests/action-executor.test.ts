@@ -46,7 +46,7 @@ describe("MarketActionExecutor", () => {
     await executor.enqueue([resolve]);
 
     const market = store.listMarkets()[0];
-    expect(market.state).to.equal("RESOLVED_PENDING");
+    expect(market.state).to.equal("RESOLVED");
     expect(store.listMarketActions(["CONFIRMED"]).map((record) => record.action_type)).to.deep.equal(["OPEN", "RESOLVE_ONCHAIN"]);
     expect(store.getMarketAction(`${market.market}:resolve_market_onchain`)?.settlement_sequence).to.equal(99);
     expect(calls.map((call) => call.type)).to.deep.equal(["open_market", "resolve_market_onchain"]);
@@ -122,7 +122,7 @@ describe("MarketActionExecutor", () => {
     await executor.recover({ getMarketState: async () => "LOCKED" });
 
     expect(calls.map((call) => call.type)).to.deep.equal(["resolve_market_onchain"]);
-    expect(store.listMarkets()[0].state).to.equal("RESOLVED_PENDING");
+    expect(store.listMarkets()[0].state).to.equal("RESOLVED");
     expect(store.getMarketAction(`${market.market}:resolve_market_onchain`)).to.include({ status: "CONFIRMED" });
   });
 

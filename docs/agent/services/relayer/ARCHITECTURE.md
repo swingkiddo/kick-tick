@@ -103,7 +103,6 @@ idempotent lifecycle work.
 open_market
 resolve_market_onchain
 resolve_market_offchain
-confirm_market
 ```
 
 The crank may expose `settle_onchain` and `settle_offchain` as status labels for

@@ -295,9 +295,9 @@ market, or resolve without first locking.
 Required verification: test every fill type and CTF operation at the deadline
 boundary and in every non-open status, plus cleanup after lock and resolution.
 
-Current gap: the program still contains the transitional `ResolvedPending` and
-`confirm_market` API, which is scheduled for removal under the selected direct
-resolution lifecycle.
+Direct resolution is terminal: proof-backed and trusted off-chain resolution
+move a Locked market to Resolved atomically. The relayer's off-chain path is a
+documented trust boundary.
 
 ## Oracle resolution invariant
 

@@ -31,7 +31,6 @@ type MarketCommand =
   | { type: "lock_market"; fixtureId; matchPda; marketSeq; reason: "event" | "deadline" }
   | { type: "resolve_market_onchain"; fixtureId; matchPda; marketSeq; marketType; settlementSeq }
   | { type: "resolve_market_offchain"; fixtureId; matchPda; marketSeq; marketType; outcome: "Yes" | "No" }
-  | { type: "confirm_market"; fixtureId; matchPda; marketSeq }
 ```
 
 These commands are the canonical relayer domain vocabulary. The lifecycle
@@ -41,7 +40,7 @@ and confirmation work.
 ### Market States
 
 ```
-OPEN → LOCKED → RESOLVED_PENDING → RESOLVED
+OPEN → LOCKED → RESOLVED
   │                  │
   ▼                  ▼
 (VOIDED)       (confirmed after resolution)
@@ -201,7 +200,6 @@ checkTimeouts(fixtureId):
       else:
         void_market_if_correlated_terminal_event_is_unrecoverable
     if market is resolved pending and confirmation is allowed:
-      confirm_market
 ```
 
 ---

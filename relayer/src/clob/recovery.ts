@@ -6,7 +6,7 @@ export interface ChainFillReader {
   getNextFillSequence(market: string): Promise<bigint>;
   /** Reads the strict current Position layout; undefined means the PDA is absent. */
   getPositionActiveOrders(market: string, owner: string): Promise<number | undefined>;
-  getMarketState?(market: string): Promise<"OPEN" | "LOCKING" | "LOCKED" | "RESOLVED_PENDING" | "RESOLVED" | "VOIDED">;
+  getMarketState?(market: string): Promise<"OPEN" | "LOCKING" | "LOCKED" | "RESOLVED" | "VOIDED">;
 }
 
 export interface ActiveOrderMismatch {

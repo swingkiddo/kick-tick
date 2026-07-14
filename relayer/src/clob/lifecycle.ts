@@ -26,7 +26,7 @@ export class ClobLifecycle {
   beginLocking(marketAddress: string): void {
     const market = this.store.getMarket(marketAddress);
     if (!market) throw new Error(`unknown market ${marketAddress}`);
-    if (market.state === "LOCKED" || market.state === "RESOLVED_PENDING" || market.state === "RESOLVED" || market.state === "VOIDED") return;
+    if (market.state === "LOCKED" || market.state === "RESOLVED" || market.state === "VOIDED") return;
     if (market.state !== "OPEN" && market.state !== "LOCKING") throw new Error(`cannot lock market ${marketAddress} from ${market.state}`);
     this.store.upsertMarket({ ...market, state: "LOCKING" });
   }
@@ -58,9 +58,8 @@ export class ClobLifecycle {
     await this.lockAndCleanup(marketAddress);
   }
 
-  markResolutionPending(marketAddress: string): void { this.transition(marketAddress, ["LOCKED"], "RESOLVED_PENDING"); }
-  markResolved(marketAddress: string): void { this.transition(marketAddress, ["RESOLVED_PENDING"], "RESOLVED"); }
-  markVoided(marketAddress: string): void { this.transition(marketAddress, ["OPEN", "LOCKING", "LOCKED", "RESOLVED_PENDING"], "VOIDED"); }
+  markResolved(marketAddress: string): void { this.transition(marketAddress, ["LOCKED"], "RESOLVED"); }
+  markVoided(marketAddress: string): void { this.transition(marketAddress, ["OPEN", "LOCKING", "LOCKED"], "VOIDED"); }
 
   /** Solana remains authoritative after a crash; this only mirrors its observed state locally. */
   reconcile(marketAddress: string, state: MarketRecord["state"]): void {

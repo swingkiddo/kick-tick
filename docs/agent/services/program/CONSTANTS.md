@@ -46,7 +46,7 @@ NextYellowCard, YellowCardInWindow, RedCardInMatch,
 PenaltyShootoutShot, PenaltyShot, VARCheck
 
 MarketStatus:
-Open, Locked, ResolvedPending, Resolved, Voided
+Open, Locked, Resolved, Voided
 
 OrderSide:
 Buy, Sell

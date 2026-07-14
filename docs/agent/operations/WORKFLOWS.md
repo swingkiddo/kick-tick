@@ -80,8 +80,7 @@ TxLINE score sequence
   → ValidateStatArgs
   → resolve_market_with_proof
   → TxOracle validate_stat CPI
-  → Market ResolvedPending
-  → confirm_market
+  → Market Resolved
 ```
 
 `daily_scores_merkle_roots` is the legacy TxOracle instruction account name.

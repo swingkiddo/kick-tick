@@ -44,5 +44,4 @@ export class MarketGateway {
     return this.context.send(method.accountsStrict({ relayer: this.context.walletPublicKey, config: this.pdas.config()[0], market: new PublicKey(address), dailyScoresMerkleRoots, txoracleProgram: effectiveTxoracleProgramId }).transaction(), 1_400_000);
   }
   async resolveMarketOffchain(address: string, winner: number): Promise<string> { return this.context.send((this.context.program.methods as any).resolveMarketOffchain(winner).accountsStrict({ relayer: this.context.walletPublicKey, config: this.pdas.config()[0], market: new PublicKey(address) }).transaction()); }
-  async confirmMarket(address: string): Promise<string> { return this.context.send((this.context.program.methods as any).confirmMarket().accountsStrict({ config: this.pdas.config()[0], market: new PublicKey(address) }).transaction()); }
 }

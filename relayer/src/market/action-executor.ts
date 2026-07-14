@@ -81,19 +81,11 @@ export class MarketActionExecutor {
         continue;
       }
       const action = JSON.parse(record.payload_json) as TriggerAction;
-      const completed = record.action_type === "CONFIRM"
-        ? chainState === "RESOLVED"
-        : record.action_type === "OPEN"
+      const completed = record.action_type === "OPEN"
           ? chainState === "OPEN"
-        : chainState === "RESOLVED_PENDING" || chainState === "RESOLVED" || chainState === "VOIDED";
+        : chainState === "RESOLVED" || chainState === "VOIDED";
       if (completed) {
         this.store.updateMarketAction(record.id, "CONFIRMED");
-        if (record.action_type !== "CONFIRM" && record.action_type !== "OPEN" && chainState === "RESOLVED_PENDING") {
-          await this.enqueue([{
-            ...(action as Extract<TriggerAction, { type: "resolve_market_onchain" | "resolve_market_offchain" }>),
-            type: "confirm_market",
-          }]);
-        }
         continue;
       }
       this.store.requeueMarketAction(record.id);
@@ -124,7 +116,6 @@ export class MarketActionExecutor {
 
   private async execute(action: TriggerAction, reader?: MarketStateReader): Promise<void> {
     if (action.type === "open_market") return this.open(action);
-    if (action.type === "confirm_market") return this.confirm(action);
     return this.resolve(action, reader);
   }
 
@@ -160,7 +151,7 @@ export class MarketActionExecutor {
     reader?: MarketStateReader,
   ): Promise<void> {
     const market = this.marketFor(action);
-    if (["RESOLVED_PENDING", "RESOLVED", "VOIDED"].includes(market.state)) return;
+    if (["RESOLVED", "VOIDED"].includes(market.state)) return;
 
     this.lifecycle.beginLocking(market.market);
     this.changed(market.market);
@@ -175,7 +166,7 @@ export class MarketActionExecutor {
     );
     if (persisted.retry && reader) {
       const chainState = await reader.getMarketState(market.market);
-      if (["RESOLVED_PENDING", "RESOLVED", "VOIDED"].includes(chainState)) {
+      if (["RESOLVED", "VOIDED"].includes(chainState)) {
         this.lifecycle.reconcile(market.market, chainState);
         this.store.updateMarketAction(actionId, "CONFIRMED");
         this.changed(market.market);
@@ -189,7 +180,7 @@ export class MarketActionExecutor {
 
     try {
       await this.crank.executeAction(persisted.action);
-      this.lifecycle.markResolutionPending(market.market);
+      this.lifecycle.markResolved(market.market);
       this.store.updateMarketAction(actionId, "CONFIRMED");
       this.changed(market.market);
     } catch (error) {
@@ -205,27 +196,6 @@ export class MarketActionExecutor {
     }
   }
 
-  private async confirm(action: Extract<TriggerAction, { type: "confirm_market" }>): Promise<void> {
-    const market = this.marketFor(action);
-    if (market.state === "RESOLVED") return;
-    if (market.state !== "RESOLVED_PENDING") throw new Error(`cannot confirm market ${market.market} from ${market.state}`);
-
-    const actionId = `${market.market}:confirm_market`;
-    this.persistAction(actionId, market, action, "CONFIRM");
-    this.store.markMarketActionRunning(actionId);
-
-    try {
-      await this.crank.executeAction(action);
-      this.lifecycle.markResolved(market.market);
-      this.store.updateMarketAction(actionId, "CONFIRMED");
-      this.changed(market.market);
-    } catch (error) {
-      this.store.updateMarketAction(actionId, "FAILED", error instanceof Error ? error.message : String(error));
-      this.changed(market.market);
-      throw error;
-    }
-  }
-
   private changed(market: string): void {
     this.options.onMarketChanged?.(market);
   }
@@ -234,7 +204,7 @@ export class MarketActionExecutor {
     id: string,
     market: MarketRecord,
     action: TriggerAction,
-    actionType: "OPEN" | "RESOLVE_ONCHAIN" | "RESOLVE_OFFCHAIN" | "CONFIRM",
+    actionType: "OPEN" | "RESOLVE_ONCHAIN" | "RESOLVE_OFFCHAIN",
   ): { action: TriggerAction; retry: boolean } {
     const existing = this.store.getMarketAction(id);
     if (existing) {

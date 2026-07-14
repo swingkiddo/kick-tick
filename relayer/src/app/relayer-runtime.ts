@@ -48,8 +48,6 @@ function getMarketMessage(status: CrankStatus): WsServerMessage | null {
     case "settle_onchain":
     case "settle_offchain":
       return { type: "market_resolved", data: { fixtureId, marketSeq, outcome: "", txSig } };
-    case "confirm_market":
-      return { type: "market_confirmed", data: { fixtureId, marketSeq, txSig } };
     default:
       return null;
   }
@@ -73,6 +71,7 @@ export async function runRelayer(): Promise<void> {
   console.log(`  Keypair:         ${config.solanaPrivateKey ? "loaded from env" : "missing — check SOLANA_PRIVATE_KEY"}`);
   console.log(`  KickTick PID:    ${config.kicktickProgramId.toBase58()}`);
   console.log(`  TxOracle PID:    ${config.txoracleProgramId.toBase58()}`);
+  console.log(`  Oracle proofs:   ${config.txoracleProofVersion} (explicit; no fallback)`);
   console.log(`  WS Port:         ${config.wsPort}`);
   console.log(`  TxLINE Host:     ${config.txlineApiHost}`);
   console.log(`  TxLINE JWT:      ${config.txlineJwt ? "set" : "missing"}`);
@@ -105,7 +104,7 @@ export async function runRelayer(): Promise<void> {
     try {
       orderCleanup.enqueueFilled();
       const cleanupMarkets = new Set([
-        ...clobStore.listMarkets(["LOCKING", "LOCKED", "RESOLVED_PENDING", "RESOLVED", "VOIDED"]).map(market => market.market),
+        ...clobStore.listMarkets(["LOCKING", "LOCKED", "RESOLVED", "VOIDED"]).map(market => market.market),
         ...clobStore.listCleanupIntents().map(intent => intent.market),
       ]);
       for (const marketAddress of cleanupMarkets) {
@@ -122,7 +121,7 @@ export async function runRelayer(): Promise<void> {
   } else {
     console.log("  CLOB recovery/cleanup: skipped in CLOB-only mode");
   }
-  const proofGatherer = new ProofGatherer(txlineClient);
+  const proofGatherer = new ProofGatherer(txlineClient, config.txoracleProofVersion, clobStore);
   const crank = new Crank(anchorClient, proofGatherer);
   const marketActions = new MarketActionExecutor(
     clobStore,
