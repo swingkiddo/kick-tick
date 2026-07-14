@@ -102,3 +102,13 @@ export interface MarketActionRecord {
   created_at: number;
   updated_at: number;
 }
+
+export interface SettlementProofRecord {
+  fixture_id: string;
+  settlement_sequence: number;
+  proof_version: "v3";
+  stat_keys: string;
+  payload_digest: string;
+  payload_json: string;
+  created_at: number;
+}

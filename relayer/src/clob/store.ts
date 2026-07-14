@@ -10,6 +10,7 @@ import {
   CleanupStatus,
   MarketActionRecord,
   MarketActionStatus,
+  SettlementProofRecord,
   OrderStatus,
   StoredOrder,
 } from "./types";
@@ -95,7 +96,7 @@ export class ClobStore {
 
   clearForTest(): void {
     this.db.transaction(() => {
-      this.db.exec("DELETE FROM order_cleanup; DELETE FROM market_actions; DELETE FROM fills; DELETE FROM orders; DELETE FROM nonces; DELETE FROM fixture_cursors; DELETE FROM markets; DELETE FROM matches;");
+      this.db.exec("DELETE FROM order_cleanup; DELETE FROM settlement_proofs; DELETE FROM market_actions; DELETE FROM fills; DELETE FROM orders; DELETE FROM nonces; DELETE FROM fixture_cursors; DELETE FROM markets; DELETE FROM matches;");
     })();
   }
 
@@ -184,6 +185,38 @@ export class ClobStore {
 
   updateMarketAction(id: string, status: Exclude<MarketActionStatus, "RUNNING">, error?: string): void {
     this.db.prepare("UPDATE market_actions SET status=?, error=?, updated_at=? WHERE id=?").run(status, error ?? null, Date.now(), id);
+  }
+
+  getSettlementProof(
+    fixtureId: number,
+    settlementSequence: number,
+    statKeys: readonly number[],
+  ): SettlementProofRecord | undefined {
+    return this.db.prepare(
+      "SELECT * FROM settlement_proofs WHERE fixture_id=? AND settlement_sequence=? AND proof_version='v3' AND stat_keys=?",
+    ).get(String(fixtureId), settlementSequence, statKeys.join(",")) as SettlementProofRecord | undefined;
+  }
+
+  persistSettlementProof(record: Omit<SettlementProofRecord, "created_at">): SettlementProofRecord {
+    this.db.prepare(`INSERT INTO settlement_proofs
+      (fixture_id,settlement_sequence,proof_version,stat_keys,payload_digest,payload_json,created_at)
+      VALUES (@fixture_id,@settlement_sequence,@proof_version,@stat_keys,@payload_digest,@payload_json,@created_at)
+      ON CONFLICT(fixture_id,settlement_sequence,proof_version,stat_keys) DO NOTHING`).run({
+      ...record,
+      created_at: Date.now(),
+    });
+    const stored = this.getSettlementProof(
+      Number(record.fixture_id),
+      record.settlement_sequence,
+      record.stat_keys.split(",").map(Number),
+    );
+    if (!stored) throw new Error("failed to persist settlement proof identity");
+    if (stored.payload_digest !== record.payload_digest || stored.payload_json !== record.payload_json) {
+      throw new Error(
+        `settlement proof identity changed for fixture=${record.fixture_id} seq=${record.settlement_sequence}`,
+      );
+    }
+    return stored;
   }
 
   insertOrder(order: StoredOrder): void {

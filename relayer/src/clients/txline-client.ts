@@ -51,6 +51,29 @@ export interface StatValidationResult {
   statProof2?: Array<{ hash: number[]; isRightSibling: boolean }>;
 }
 
+export interface StatValidationV3Leaf {
+  stat: AuthenticatedScoreStat;
+  statProof: Array<{ hash: number[]; isRightSibling: boolean }>;
+}
+
+/** Raw JSON shape returned by TxLINE's IDL 1.5.6 V3 endpoint. */
+export interface StatValidationV3Result {
+  ts?: number;
+  eventStatRoot: number[];
+  summary: {
+    fixtureId: number;
+    updateStats: { updateCount: number; minTimestamp: number; maxTimestamp: number };
+    eventStatsSubTreeRoot: number[];
+  };
+  subTreeProof: Array<{ hash: number[]; isRightSibling: boolean }>;
+  mainTreeProof: Array<{ hash: number[]; isRightSibling: boolean }>;
+  statsToProve: StatValidationV3Leaf[];
+  multiproof: {
+    indices: number[];
+    hashes: Array<{ hash: number[]; isRightSibling: boolean }>;
+  };
+}
+
 export class TxLineClient extends EventEmitter {
   private client: TxOddsClient;
   private txlineApiHost: string;
@@ -178,6 +201,35 @@ export class TxLineClient extends EventEmitter {
     }
     try {
       return JSON.parse(body) as StatValidationResult;
+    } catch {
+      throw new Error(`TxODDS API returned malformed JSON on ${path}`);
+    }
+  }
+
+  async getStatValidationV3(
+    fixtureId: number,
+    seq: number,
+    statKeys: readonly number[],
+  ): Promise<StatValidationV3Result> {
+    const params = new URLSearchParams({
+      fixtureId: String(fixtureId),
+      seq: String(seq),
+      statKeys: statKeys.join(","),
+    });
+    const path = `/api/scores/stat-validation-v3?${params.toString()}`;
+    const response = await fetch(`${this.txlineApiHost}${path}`, {
+      headers: {
+        "Content-Type": "application/json",
+        ...(this.txlineJwt ? { Authorization: `Bearer ${this.txlineJwt}` } : {}),
+        ...(this.txlineApiToken ? { "X-Api-Token": this.txlineApiToken } : {}),
+      },
+    });
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`TxODDS API ${response.status} on ${path}: ${body}`);
+    }
+    try {
+      return JSON.parse(body) as StatValidationV3Result;
     } catch {
       throw new Error(`TxODDS API returned malformed JSON on ${path}`);
     }

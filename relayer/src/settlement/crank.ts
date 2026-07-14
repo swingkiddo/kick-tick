@@ -313,6 +313,9 @@ export class Crank extends EventEmitter {
         action.settlementSeq,
         keys,
       );
+      const participantValues = firstProof.version === "v3"
+        ? firstProof.leaves.map((leaf) => leaf.stat.value)
+        : [firstProof.statA.stat_to_prove.value, firstProof.statB?.stat_to_prove.value];
       if (action.targetStatKey !== undefined) {
         validateParticipantDeltas({
           fixtureId,
@@ -324,10 +327,10 @@ export class Crank extends EventEmitter {
           statKeyB: keys[1].statKey,
           baselineA: marketParams.baselineA,
           baselineB: marketParams.baselineB,
-          valueA: firstProof.statA?.stat_to_prove.value,
-          valueB: firstProof.statB?.stat_to_prove.value,
+          valueA: participantValues[0],
+          valueB: participantValues[1],
         });
-      } else if (!firstProof.statB) {
+      } else if (participantValues.length !== 2 || participantValues[1] === undefined) {
         throw new Error(`proof payload is missing the canonical second participant leaf`);
       }
 
@@ -346,7 +349,7 @@ export class Crank extends EventEmitter {
 
       const predicate = this.proofGatherer.buildPredicate(predicateThreshold);
 
-      const proofArgs: SettleProofArgs = {
+      const common = {
         ts: firstProof.ts,
         fixtureSummary: {
           fixtureId: firstProof.fixtureSummary.fixture_id,
@@ -365,28 +368,50 @@ export class Crank extends EventEmitter {
           hash: n.hash,
           isRightSibling: n.is_right_sibling,
         })),
-        predicate: {
-          threshold: predicate.threshold,
-          comparison: predicate.comparison as "GreaterThan" | "LessThan" | "EqualTo",
-        },
-        statA: {
-          statToProve: firstProof.statA.stat_to_prove,
-          eventStatRoot: firstProof.statA.event_stat_root,
-          statProof: firstProof.statA.stat_proof.map((n) => ({
-            hash: n.hash,
-            isRightSibling: n.is_right_sibling,
-          })),
-        },
-        statB: {
-          statToProve: firstProof.statB!.stat_to_prove,
-          eventStatRoot: firstProof.statB!.event_stat_root,
-          statProof: firstProof.statB!.stat_proof.map((n) => ({
-            hash: n.hash,
-            isRightSibling: n.is_right_sibling,
-          })),
-        },
-        op: binaryMarket ? "Add" : undefined,
       };
+      const proofArgs: SettleProofArgs = firstProof.version === "v3"
+        ? {
+            version: "v3",
+            ...common,
+            eventStatRoot: firstProof.eventStatRoot,
+            leaves: firstProof.leaves.map((leaf) => ({
+              stat: leaf.stat,
+              statProof: leaf.stat_proof.map((node) => ({
+                hash: node.hash,
+                isRightSibling: node.is_right_sibling,
+              })),
+            })),
+            multiproofHashes: firstProof.multiproofHashes.map((node) => ({
+              hash: node.hash,
+              isRightSibling: node.is_right_sibling,
+            })),
+            leafIndices: firstProof.leafIndices,
+          }
+        : {
+            version: "v2",
+            ...common,
+            predicate: {
+              threshold: predicate.threshold,
+              comparison: predicate.comparison as "GreaterThan" | "LessThan" | "EqualTo",
+            },
+            statA: {
+              statToProve: firstProof.statA.stat_to_prove,
+              eventStatRoot: firstProof.statA.event_stat_root,
+              statProof: firstProof.statA.stat_proof.map((node) => ({
+                hash: node.hash,
+                isRightSibling: node.is_right_sibling,
+              })),
+            },
+            statB: {
+              statToProve: firstProof.statB!.stat_to_prove,
+              eventStatRoot: firstProof.statB!.event_stat_root,
+              statProof: firstProof.statB!.stat_proof.map((node) => ({
+                hash: node.hash,
+                isRightSibling: node.is_right_sibling,
+              })),
+            },
+            op: binaryMarket ? "Add" : undefined,
+          };
 
       console.info(JSON.stringify({
         event: "txline_stat_validation_proof",
@@ -394,6 +419,7 @@ export class Crank extends EventEmitter {
         settlementSeq: action.settlementSeq,
         statKeys: keys.map((key) => key.statKey),
         period: keys[0].period,
+        proofVersion: firstProof.version,
         upstreamPayloadDigest: firstProof.upstreamPayloadDigest,
       }));
 

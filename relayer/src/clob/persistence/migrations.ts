@@ -209,4 +209,19 @@ export const MIGRATIONS: readonly Migration[] = [
         AND json_type(payload_json, '$.settlementSeq') = 'integer'
         AND CAST(json_extract(payload_json, '$.settlementSeq') AS INTEGER) > 0;`,
   },
+  {
+    version: 10,
+    name: "durable_v3_settlement_proofs",
+    sql: `
+      CREATE TABLE settlement_proofs (
+        fixture_id TEXT NOT NULL,
+        settlement_sequence INTEGER NOT NULL CHECK (settlement_sequence > 0),
+        proof_version TEXT NOT NULL CHECK (proof_version = 'v3'),
+        stat_keys TEXT NOT NULL,
+        payload_digest TEXT NOT NULL CHECK (length(payload_digest) = 64),
+        payload_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (fixture_id, settlement_sequence, proof_version, stat_keys)
+      );`,
+  },
 ];

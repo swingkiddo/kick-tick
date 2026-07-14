@@ -1,4 +1,5 @@
 import { TxLineClient } from "../clients/txline-client";
+import type { StatValidationV3Result } from "../clients/txline-client";
 import type { SoccerEvent } from "../domain/football/types";
 import { MarketType } from "../domain/markets";
 import type { StatProofNode } from "@swingkiddo/txodds-client";
@@ -92,7 +93,8 @@ export interface StatTermData {
   stat_proof: ProofNode[];
 }
 
-export interface ProofData {
+export interface ProofDataV2 {
+  version?: "v2";
   ts: number;
   fixtureSummary: FixtureSummary;
   fixtureProof: ProofNode[];
@@ -102,6 +104,41 @@ export interface ProofData {
   statB: StatTermData | null;
   op: string | null;
   upstreamPayloadDigest: string;
+}
+
+export interface V3StatLeaf {
+  stat: { key: number; value: number; period: number };
+  stat_proof: ProofNode[];
+}
+
+export interface ProofDataV3 {
+  version: "v3";
+  ts: number;
+  fixtureSummary: FixtureSummary;
+  fixtureProof: ProofNode[];
+  mainTreeProof: ProofNode[];
+  eventStatRoot: number[];
+  leaves: V3StatLeaf[];
+  multiproofHashes: ProofNode[];
+  leafIndices: number[];
+  upstreamPayloadDigest: string;
+}
+
+export type ProofData = ProofDataV2 | ProofDataV3;
+export type OracleProofVersion = "v2" | "v3";
+
+export interface SettlementProofStore {
+  getSettlementProof(fixtureId: number, settlementSequence: number, statKeys: readonly number[]):
+    | { payload_digest: string; payload_json: string }
+    | undefined;
+  persistSettlementProof(record: {
+    fixture_id: string;
+    settlement_sequence: number;
+    proof_version: "v3";
+    stat_keys: string;
+    payload_digest: string;
+    payload_json: string;
+  }): { payload_digest: string; payload_json: string };
 }
 
 export interface CanonicalStatLeaf {
@@ -142,6 +179,48 @@ function payloadDigest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+function sha256(...chunks: Buffer[]): Buffer {
+  const hash = createHash("sha256");
+  for (const chunk of chunks) hash.update(chunk);
+  return hash.digest();
+}
+
+function i32(value: number): Buffer {
+  const encoded = Buffer.alloc(4);
+  encoded.writeInt32LE(value);
+  return encoded;
+}
+
+function u32(value: number): Buffer {
+  const encoded = Buffer.alloc(4);
+  encoded.writeUInt32LE(value);
+  return encoded;
+}
+
+function hashStat(stat: { key: number; value: number; period: number }): Buffer {
+  return sha256(u32(stat.key), i32(stat.value), i32(stat.period));
+}
+
+function applyProof(leaf: Buffer, proof: StatProofNode[]): Buffer {
+  return proof.reduce((current, node) => {
+    const sibling = Buffer.from(node.hash);
+    return node.isRightSibling ? sha256(current, sibling) : sha256(sibling, current);
+  }, leaf);
+}
+
+function assertProofRoot(
+  name: string,
+  stat: { key: number; value: number; period: number },
+  proof: StatProofNode[],
+  expectedRoot: number[],
+  digest: string,
+): void {
+  const actualRoot = applyProof(hashStat(stat), proof);
+  if (!actualRoot.equals(Buffer.from(expectedRoot))) {
+    throw new Error(`${name} does not authenticate the returned leaf (upstreamPayloadDigest=${digest})`);
+  }
+}
+
 function assertHash(name: string, value: number[], digest: string): void {
   if (!Array.isArray(value) || value.length !== 32 || value.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)) {
     throw new Error(`${name} is not a 32-byte hash (upstreamPayloadDigest=${digest})`);
@@ -153,6 +232,58 @@ function assertProofNodes(name: string, nodes: StatProofNode[], digest: string):
     throw new Error(`${name} is missing (upstreamPayloadDigest=${digest})`);
   }
   nodes.forEach((node, index) => assertHash(`${name}[${index}].hash`, node.hash, digest));
+}
+
+function assertIntegerRange(name: string, value: number, min: number, max: number, digest: string): void {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} is outside the IDL integer range (upstreamPayloadDigest=${digest})`);
+  }
+}
+
+function assertV3Payload(
+  result: StatValidationV3Result,
+  fixtureId: number,
+  expectedLeaves: readonly [CanonicalStatLeaf, CanonicalStatLeaf],
+  digest: string,
+): void {
+  if (!result || !result.summary || !result.multiproof) {
+    throw new Error(`V3 proof payload is incomplete (upstreamPayloadDigest=${digest})`);
+  }
+  if (result.summary.fixtureId !== fixtureId) {
+    throw new Error(`proof fixture ${result.summary.fixtureId} does not match requested fixture ${fixtureId} (upstreamPayloadDigest=${digest})`);
+  }
+  assertIntegerRange("summary.fixtureId", result.summary.fixtureId, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, digest);
+  assertIntegerRange("summary.updateStats.updateCount", result.summary.updateStats.updateCount, -0x80000000, 0x7fffffff, digest);
+  for (const field of ["minTimestamp", "maxTimestamp"] as const) {
+    assertIntegerRange(`summary.updateStats.${field}`, result.summary.updateStats[field], Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, digest);
+  }
+  if (result.summary.updateStats.minTimestamp > result.summary.updateStats.maxTimestamp) {
+    throw new Error(`proof timestamp range is invalid (upstreamPayloadDigest=${digest})`);
+  }
+  assertHash("eventStatRoot", result.eventStatRoot, digest);
+  assertHash("summary.eventStatsSubTreeRoot", result.summary.eventStatsSubTreeRoot, digest);
+  assertProofNodes("subTreeProof", result.subTreeProof, digest);
+  assertProofNodes("mainTreeProof", result.mainTreeProof, digest);
+  assertProofNodes("multiproof.hashes", result.multiproof.hashes, digest);
+
+  if (!Array.isArray(result.statsToProve) || result.statsToProve.length !== expectedLeaves.length) {
+    throw new Error(`V3 leaves length does not match requested stat keys (upstreamPayloadDigest=${digest})`);
+  }
+  if (!Array.isArray(result.multiproof.indices) || result.multiproof.indices.length !== result.statsToProve.length) {
+    throw new Error(`V3 leaf_indices length does not match leaves (upstreamPayloadDigest=${digest})`);
+  }
+  result.statsToProve.forEach((leaf, index) => {
+    assertAuthenticatedLeaf(`statsToProve[${index}].stat`, leaf?.stat, expectedLeaves[index], digest);
+    assertIntegerRange(`statsToProve[${index}].stat.key`, leaf.stat.key, 0, 0xffffffff, digest);
+    assertIntegerRange(`statsToProve[${index}].stat.value`, leaf.stat.value, -0x80000000, 0x7fffffff, digest);
+    assertIntegerRange(`statsToProve[${index}].stat.period`, leaf.stat.period, -0x80000000, 0x7fffffff, digest);
+    assertProofNodes(`statsToProve[${index}].statProof`, leaf.statProof, digest);
+    assertProofRoot(`statsToProve[${index}].statProof`, leaf.stat, leaf.statProof, result.eventStatRoot, digest);
+    assertIntegerRange(`multiproof.indices[${index}]`, result.multiproof.indices[index], 0, 0xffffffff, digest);
+    if (index > 0 && result.multiproof.indices[index - 1] >= result.multiproof.indices[index]) {
+      throw new Error(`V3 leaf_indices must be strictly increasing (upstreamPayloadDigest=${digest})`);
+    }
+  });
 }
 
 function assertAuthenticatedLeaf(
@@ -177,7 +308,11 @@ function assertAuthenticatedLeaf(
 // ── ProofGatherer ──
 
 export class ProofGatherer {
-  constructor(private client: TxLineClient) {}
+  constructor(
+    private client: TxLineClient,
+    private readonly proofVersion: OracleProofVersion = "v2",
+    private readonly proofStore?: SettlementProofStore,
+  ) {}
 
   /**
    * Fetch both participant leaves in one stat-validation payload at the exact
@@ -188,6 +323,17 @@ export class ProofGatherer {
     seq: number,
     expectedLeaves: readonly [CanonicalStatLeaf, CanonicalStatLeaf],
   ): Promise<ProofData> {
+    if (this.proofVersion === "v3") {
+      return this.gatherProofV3(fixtureId, seq, expectedLeaves);
+    }
+    return this.gatherProofV2(fixtureId, seq, expectedLeaves);
+  }
+
+  private async gatherProofV2(
+    fixtureId: number,
+    seq: number,
+    expectedLeaves: readonly [CanonicalStatLeaf, CanonicalStatLeaf],
+  ): Promise<ProofDataV2> {
     const [firstExpected, secondExpected] = expectedLeaves;
     const result = await this.client
       .getStatValidation(fixtureId, seq, firstExpected.statKey, secondExpected.statKey)
@@ -222,8 +368,14 @@ export class ProofGatherer {
     assertProofNodes("statProof2", result.statProof2, digest);
     assertProofNodes("subTreeProof", result.subTreeProof, digest);
     assertProofNodes("mainTreeProof", result.mainTreeProof, digest);
+    assertProofRoot("statToProve.statProof", firstLeaf, result.statProof, result.eventStatRoot, digest);
+    assertProofRoot("statToProve2.statProof2", secondLeaf, result.statProof2, result.eventStatRoot, digest);
+    if (!applyProof(Buffer.from(result.eventStatRoot), result.subTreeProof).equals(Buffer.from(result.summary.eventStatsSubTreeRoot))) {
+      throw new Error(`subTreeProof does not authenticate the returned event root (upstreamPayloadDigest=${digest})`);
+    }
 
     const proofData: ProofData = {
+      version: "v2",
       // TxOracle examples derive the daily root and invoke validate_stat with
       // the authenticated batch's minimum timestamp, not the caller's clock.
       ts: result.summary.updateStats.minTimestamp,
@@ -248,6 +400,61 @@ export class ProofGatherer {
     };
 
     return proofData;
+  }
+
+  private async gatherProofV3(
+    fixtureId: number,
+    seq: number,
+    expectedLeaves: readonly [CanonicalStatLeaf, CanonicalStatLeaf],
+  ): Promise<ProofDataV3> {
+    const statKeys = expectedLeaves.map((leaf) => leaf.statKey);
+    const stored = this.proofStore?.getSettlementProof(fixtureId, seq, statKeys);
+    let result: StatValidationV3Result;
+    let serialized: string;
+    let digest: string;
+
+    if (stored) {
+      serialized = stored.payload_json;
+      digest = payloadDigest(JSON.parse(serialized));
+      if (digest !== stored.payload_digest) {
+        throw new Error(`stored V3 proof digest mismatch for fixture=${fixtureId} seq=${seq}`);
+      }
+      result = JSON.parse(serialized) as StatValidationV3Result;
+    } else {
+      result = await this.client
+        .getStatValidationV3(fixtureId, seq, statKeys)
+        .catch((err: unknown) => classifyUpstreamError(err, fixtureId, seq, statKeys[0]));
+      serialized = JSON.stringify(result);
+      digest = payloadDigest(result);
+    }
+
+    assertV3Payload(result, fixtureId, expectedLeaves, digest);
+    if (!stored && this.proofStore) {
+      this.proofStore.persistSettlementProof({
+        fixture_id: String(fixtureId),
+        settlement_sequence: seq,
+        proof_version: "v3",
+        stat_keys: statKeys.join(","),
+        payload_digest: digest,
+        payload_json: serialized,
+      });
+    }
+
+    return {
+      version: "v3",
+      ts: result.summary.updateStats.minTimestamp,
+      fixtureSummary: mapFixtureSummary(result.summary),
+      fixtureProof: mapProofNodes(result.subTreeProof),
+      mainTreeProof: mapProofNodes(result.mainTreeProof),
+      eventStatRoot: result.eventStatRoot,
+      leaves: result.statsToProve.map((leaf) => ({
+        stat: leaf.stat,
+        stat_proof: mapProofNodes(leaf.statProof),
+      })),
+      multiproofHashes: mapProofNodes(result.multiproof.hashes),
+      leafIndices: result.multiproof.indices,
+      upstreamPayloadDigest: digest,
+    };
   }
 
   getTriggerSeq(event: SoccerEvent): number {
