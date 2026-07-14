@@ -1,0 +1,5 @@
+{
+  "fixtures": [{ "FixtureId": 1000001, "Participant1": "Home", "Participant2": "Away", "Participant1IsHome": true, "StartTime": 1700000000 }],
+  "snapshots": { "1000001": [] },
+  "updates": { "1000001": [] }
+}

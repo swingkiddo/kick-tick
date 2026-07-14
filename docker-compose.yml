@@ -19,12 +19,16 @@ services:
     container_name: kicktick-contracts
     volumes:
       - ./kicktick:/workspace
+      - ./tests:/tests:ro
       - ~/.config/solana:/home/${USER_NAME:-pdpvs}/.config/solana
     working_dir: /workspace
     command: sleep infinity
     environment:
       - SOLANA_RPC_URL=${SOLANA_RPC_URL:-https://api.devnet.solana.com}
       - ANCHOR_PROVIDER_URL=${SOLANA_RPC_URL:-https://api.devnet.solana.com}
+      - KICKTICK_CONTRACTS_DIR=/workspace
+      - KICKTICK_TEST_WALLETS_DIR=/workspace/tests/wallets
+      - NODE_PATH=/workspace/node_modules
     networks:
       - kicktick-net
 

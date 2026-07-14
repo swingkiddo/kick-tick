@@ -54,6 +54,7 @@ run_contracts() {
 
   local wallet_mount=""
   [ "$STAGE" = "dev" ] && wallet_mount="-v $PROJECT_DIR/wallets:/workspace/tests/wallets:ro"
+  local testkit_mount="-v $PROJECT_DIR/tests:/tests:ro"
 
   stop_service "$name"
 
@@ -63,10 +64,14 @@ run_contracts() {
     --security-opt seccomp=unconfined \
     -v "$PROJECT_DIR/kicktick:/workspace" \
     -v "$PROJECT_DIR/keypair.json:/workspace/keypair.json:ro" \
+    $testkit_mount \
     -v kicktick_cargo-cache:/usr/local/cargo/registry \
     -v kicktick_cargo-git-cache:/usr/local/cargo/git \
     $vol_solana \
     $wallet_mount \
+    -e KICKTICK_CONTRACTS_DIR=/workspace \
+    -e KICKTICK_TEST_WALLETS_DIR=/workspace/tests/wallets \
+    -e NODE_PATH=/workspace/node_modules \
     "$image" \
     sleep infinity
 

@@ -42,6 +42,18 @@ build_relayer() {
     "$PROJECT_DIR/relayer"
 }
 
+build_tests() {
+  build_contracts
+  echo "→ Building kicktick-tests:${STAGE}"
+  docker build \
+    --build-arg USER_ID="$USER_ID" \
+    --build-arg GROUP_ID="$GROUP_ID" \
+    --build-arg USER_NAME="$USER_NAME" \
+    -t "kicktick-tests:${STAGE}" \
+    -f "$PROJECT_DIR/tests/Dockerfile" \
+    "$PROJECT_DIR"
+}
+
 copy_generated_idl() {
   local idl_src="$PROJECT_DIR/kicktick/target/idl/kicktick.json"
   local relayer_idl="$PROJECT_DIR/relayer/src/idl/kicktick.json"
@@ -61,8 +73,9 @@ case "$SERVICE" in
   contracts) build_contracts ;;
   frontend)  build_frontend ;;
   relayer)   build_relayer ;;
+  tests)     build_tests ;;
   *)
-    echo "Usage: $0 [all|contracts|frontend|relayer] [dev|prod]"
+    echo "Usage: $0 [all|contracts|frontend|relayer|tests] [dev|prod]"
     exit 1
     ;;
 esac

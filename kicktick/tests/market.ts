@@ -604,7 +604,7 @@ describe('Market lifecycle', () => {
 
       const market = await program.account.market.fetch(marketPda);
       assert.deepEqual(market.status, { resolved: {} }, 'status = Resolved');
-      assert.deepEqual(market.winner, { value: 0 }, 'winner = Some(0)');
+      assert.deepEqual(market.winner, 0, 'winner = 0');
       assert.ok(market.resolvedAt.toNumber() > 0, 'resolved_at set');
     });
 
@@ -1034,7 +1034,7 @@ describe('Market lifecycle', () => {
 
       market = await program.account.market.fetch(marketPda);
       assert.deepEqual(market.status, { resolved: {} }, 'after resolve: Resolved');
-      assert.deepEqual(market.winner, { value: 1 }, 'winner = 1');
+      assert.deepEqual(market.winner, 1, 'winner = 1');
     });
   });
 });

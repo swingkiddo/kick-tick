@@ -1,0 +1,10 @@
+.git
+.codex
+.agents
+graphify-out
+**/node_modules
+**/target
+**/data
+**/logs
+wallets
+txoracle.json
