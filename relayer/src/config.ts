@@ -5,7 +5,7 @@ import { PublicKey } from "@solana/web3.js";
 import type { OracleProofVersion } from "./settlement/proof-gatherer";
 
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
-dotenv.config({ path: path.resolve(__dirname, "../.env"), override: true });
+dotenv.config({ path: path.resolve(__dirname, "../.env") });
 
 const constantsPath = path.resolve(__dirname, "../config/constants.json");
 const constants = JSON.parse(fs.readFileSync(constantsPath, "utf-8"));

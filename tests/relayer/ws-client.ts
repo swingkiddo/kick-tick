@@ -16,5 +16,18 @@ export class TestWsClient {
     const index = this.messages.findIndex(message => message.type === type);
     return this.messages.splice(index, 1)[0];
   }
+
+  async nextMatching(
+    type: string,
+    predicate: (message: { type: string; data?: unknown }) => boolean,
+    timeoutMs = 15_000,
+  ): Promise<{ type: string; data?: unknown }> {
+    await waitFor(() => this.messages.some(message => message.type === type && predicate(message)), {
+      timeoutMs,
+      description: `matching WebSocket ${type}`,
+    });
+    const index = this.messages.findIndex(message => message.type === type && predicate(message));
+    return this.messages.splice(index, 1)[0];
+  }
   close(): void { this.socket?.close(); }
 }

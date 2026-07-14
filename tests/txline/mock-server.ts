@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "http";
 import { AddressInfo } from "net";
 import { TEST_API_TOKEN, TEST_JWT } from "../shared/test-data";
+import { waitFor } from "../shared/wait";
 import type { PublishedScoreEvent, TxLineScenario } from "./scenario";
 
 type SseClient = ServerResponse<IncomingMessage>;
@@ -9,11 +10,22 @@ type SseClient = ServerResponse<IncomingMessage>;
 export class MockTxLineServer {
   private server?: Server;
   private readonly clients = new Set<SseClient>();
+  private readonly requestPaths: string[] = [];
   private scenario: TxLineScenario = { fixtures: [], snapshots: {}, updates: {} };
 
   get url(): string {
     if (!this.server?.address()) throw new Error("Mock TxLINE server is not running");
     return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+
+  get sseClientCount(): number { return this.clients.size; }
+  get requests(): readonly string[] { return this.requestPaths; }
+
+  async waitForSseClient(timeoutMs = 15_000): Promise<void> {
+    await waitFor(() => this.clients.size > 0, {
+      timeoutMs,
+      description: "TxLINE mock SSE client connection",
+    });
   }
 
   async start(scenario: TxLineScenario): Promise<void> {
@@ -43,6 +55,7 @@ export class MockTxLineServer {
 
   private handle(request: IncomingMessage, response: ServerResponse): void {
     const url = new URL(request.url ?? "/", "http://localhost");
+    this.requestPaths.push(url.pathname);
     if (url.pathname.includes("auth") || url.pathname.includes("authenticate")) return this.json(response, { jwt: TEST_JWT, token: TEST_JWT, accessToken: TEST_JWT });
     if (!this.authorized(request)) return this.json(response, { error: "missing or invalid TxLINE test credentials" }, 401);
     if (url.pathname.includes("/stream")) {
