@@ -86,7 +86,7 @@ export interface FixtureCursor {
 }
 
 /** Durable relayer intent. A process restart must never erase a required lifecycle step. */
-export type MarketActionStatus = "PENDING" | "RUNNING" | "CONFIRMED" | "FAILED";
+export type MarketActionStatus = "PENDING" | "RUNNING" | "CONFIRMED" | "BLOCKED" | "FAILED";
 
 export interface MarketActionRecord {
   id: string;

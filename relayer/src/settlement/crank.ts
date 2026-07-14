@@ -4,12 +4,17 @@ import { AnchorClient, SettleProofArgs } from "../clients/anchor-client";
 import { ProofGatherer, ProofData, ProofNotReadyError } from "./proof-gatherer";
 import { MarketType } from "../domain/markets";
 import { TriggerAction } from "../market/triggers";
+import {
+  ParticipantProofBlockedError,
+  type ParticipantProofBlockReason,
+  isParticipantProofBlockedError,
+} from "./errors";
 
 export interface CrankStatus {
   fixtureId: number;
   marketSeq: number;
   action: string;
-  status: "pending" | "sent" | "confirmed" | "failed";
+  status: "pending" | "sent" | "confirmed" | "blocked" | "failed";
   txSig?: string;
   error?: string;
   timestamp: number;
@@ -38,6 +43,88 @@ function outcomeToWinner(outcome: string): number {
     case "Cancelled": return 0;
     default: throw new Error(`unknown market outcome ${outcome}`);
   }
+}
+
+interface ParticipantDeltaValidation {
+  fixtureId: number;
+  market: string;
+  marketSeq: number;
+  settlementSeq: number;
+  targetStatKey: number;
+  statKeyA: number;
+  statKeyB: number;
+  baselineA: number;
+  baselineB: number;
+  valueA?: number;
+  valueB?: number;
+}
+
+function validateParticipantDeltas(input: ParticipantDeltaValidation): void {
+  const targetIsA = input.targetStatKey === input.statKeyA;
+  const targetIsB = input.targetStatKey === input.statKeyB;
+  const deltaA = input.valueA === undefined ? null : input.valueA - input.baselineA;
+  const deltaB = input.valueB === undefined ? null : input.valueB - input.baselineB;
+  const expectedDeltas = {
+    [input.statKeyA]: targetIsA ? "positive" : "zero",
+    [input.statKeyB]: targetIsB ? "positive" : "zero",
+  };
+  const actualDeltas = {
+    [input.statKeyA]: deltaA,
+    [input.statKeyB]: deltaB,
+  };
+
+  const block = (reason: ParticipantProofBlockReason, detail: string): never => {
+    console.warn(JSON.stringify({
+      event: "settlement_participant_validation",
+      status: "blocked",
+      reason,
+      fixtureId: input.fixtureId,
+      market: input.market,
+      marketSeq: input.marketSeq,
+      settlementSeq: input.settlementSeq,
+      targetStatKey: input.targetStatKey,
+      expectedDeltas,
+      actualDeltas,
+    }));
+    throw new ParticipantProofBlockedError(reason, detail);
+  };
+
+  if (!targetIsA && !targetIsB) {
+    block("missing", `target stat key ${input.targetStatKey} is not canonical for this market`);
+  }
+  if (deltaA === null || deltaB === null) {
+    return block("missing", "proof payload is missing a canonical participant leaf");
+  }
+  if (!Number.isSafeInteger(deltaA) || !Number.isSafeInteger(deltaB) || deltaA < 0 || deltaB < 0) {
+    block("contradictory", `proof leaves are inconsistent with market baselines: deltaA=${deltaA} deltaB=${deltaB}`);
+  }
+
+  const targetDelta = targetIsA ? deltaA : deltaB;
+  const oppositeDelta = targetIsA ? deltaB : deltaA;
+  if (targetDelta === 0 && oppositeDelta === 0) {
+    block("zero", `proof contains no participant delta at the determining sequence`);
+  }
+  if (targetDelta === 0 && oppositeDelta > 0) {
+    block("opposite_participant", `proof delta belongs to the participant opposite target stat key ${input.targetStatKey}`);
+  }
+  if (targetDelta > 0 && oppositeDelta > 0) {
+    block("double", "proof contains deltas for both participants at the determining sequence");
+  }
+  if (targetDelta <= 0 || oppositeDelta !== 0) {
+    block("contradictory", `proof deltas do not identify exactly one triggering participant`);
+  }
+
+  console.info(JSON.stringify({
+    event: "settlement_participant_validation",
+    status: "validated",
+    fixtureId: input.fixtureId,
+    market: input.market,
+    marketSeq: input.marketSeq,
+    settlementSeq: input.settlementSeq,
+    targetStatKey: input.targetStatKey,
+    expectedDeltas,
+    actualDeltas,
+  }));
 }
 
 export class Crank extends EventEmitter {
@@ -219,27 +306,22 @@ export class Crank extends EventEmitter {
         action.settlementSeq,
         keys,
       );
-      if (!firstProof.statB) {
-        throw new Error(`proof payload is missing the canonical second participant leaf`);
-      }
-
-      const deltaA = firstProof.statA.stat_to_prove.value - marketParams.baselineA;
-      const deltaB = firstProof.statB.stat_to_prove.value - marketParams.baselineB;
-      if (!Number.isSafeInteger(deltaA) || !Number.isSafeInteger(deltaB) || deltaA < 0 || deltaB < 0) {
-        throw new Error(
-          `proof leaves are inconsistent with market baselines: deltaA=${deltaA} deltaB=${deltaB} upstreamPayloadDigest=${firstProof.upstreamPayloadDigest}`,
-        );
-      }
       if (action.targetStatKey !== undefined) {
-        if (action.targetStatKey !== keys[0].statKey && action.targetStatKey !== keys[1].statKey) {
-          throw new Error(`target stat key ${action.targetStatKey} is not canonical for ${action.marketType}`);
-        }
-        const targetIsA = action.targetStatKey === keys[0].statKey;
-        if ((targetIsA && (deltaA <= 0 || deltaB !== 0)) || (!targetIsA && (deltaB <= 0 || deltaA !== 0))) {
-          throw new Error(
-            `returned leaves disagree with determining participant key ${action.targetStatKey}: deltaA=${deltaA} deltaB=${deltaB} upstreamPayloadDigest=${firstProof.upstreamPayloadDigest}`,
-          );
-        }
+        validateParticipantDeltas({
+          fixtureId,
+          market: marketAddress,
+          marketSeq,
+          settlementSeq: action.settlementSeq,
+          targetStatKey: action.targetStatKey,
+          statKeyA: keys[0].statKey,
+          statKeyB: keys[1].statKey,
+          baselineA: marketParams.baselineA,
+          baselineB: marketParams.baselineB,
+          valueA: firstProof.statA?.stat_to_prove.value,
+          valueB: firstProof.statB?.stat_to_prove.value,
+        });
+      } else if (!firstProof.statB) {
+        throw new Error(`proof payload is missing the canonical second participant leaf`);
       }
 
       const binaryMarket = ![
@@ -289,9 +371,9 @@ export class Crank extends EventEmitter {
           })),
         },
         statB: {
-          statToProve: firstProof.statB.stat_to_prove,
-          eventStatRoot: firstProof.statB.event_stat_root,
-          statProof: firstProof.statB.stat_proof.map((n) => ({
+          statToProve: firstProof.statB!.stat_to_prove,
+          eventStatRoot: firstProof.statB!.event_stat_root,
+          statProof: firstProof.statB!.stat_proof.map((n) => ({
             hash: n.hash,
             isRightSibling: n.is_right_sibling,
           })),
@@ -316,7 +398,14 @@ export class Crank extends EventEmitter {
       return txSig;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.emitStatus(fixtureId, marketSeq, "settle_onchain", "failed", undefined, msg);
+      this.emitStatus(
+        fixtureId,
+        marketSeq,
+        "settle_onchain",
+        isParticipantProofBlockedError(err) ? "blocked" : "failed",
+        undefined,
+        msg,
+      );
       this.emit("error", err instanceof Error ? err : new Error(String(err)), action);
       throw err;
     }

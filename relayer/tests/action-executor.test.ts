@@ -5,6 +5,7 @@ import { ClobStore } from "../src/clob/store";
 import { MarketActionExecutor } from "../src/market/action-executor";
 import { MarketType } from "../src/domain/markets";
 import { TriggerAction } from "../src/market/triggers";
+import { ParticipantProofBlockedError } from "../src/settlement/errors";
 
 describe("MarketActionExecutor", () => {
   let store: ClobStore;
@@ -71,6 +72,34 @@ describe("MarketActionExecutor", () => {
     const market = store.listMarkets()[0];
     expect(market.state).to.equal("LOCKED");
     expect(store.listMarketActions(["FAILED"])).to.have.length(1);
+  });
+
+  it("keeps a blocked participant proof and its settlement cursor durable", async () => {
+    await executor.enqueue([open()]);
+    store.advanceFixtureCursor("42", 123);
+    const blocked = new MarketActionExecutor(
+      store,
+      new ClobLifecycle(store, { lock: async () => undefined }),
+      { drain: async () => undefined },
+      { executeAction: async () => { throw new ParticipantProofBlockedError("opposite_participant", "participant mismatch"); } },
+      programId,
+    );
+    const resolve: TriggerAction = {
+      type: "resolve_market_onchain", fixtureId: 42, matchPda: "match", marketSeq: 1,
+      marketType: MarketType.NextGoalSide, settlementSeq: 99, targetStatKey: 1,
+    };
+
+    await blocked.enqueue([resolve]).then(
+      () => expect.fail("resolution should be blocked"),
+      (error: ParticipantProofBlockedError) => expect(error.reason).to.equal("opposite_participant"),
+    );
+
+    const market = store.listMarkets()[0];
+    const record = store.getMarketAction(`${market.market}:resolve_market_onchain`);
+    expect(market.state).to.equal("LOCKED");
+    expect(record).to.include({ status: "BLOCKED", error: "participant mismatch" });
+    expect(JSON.parse(record?.payload_json ?? "null")).to.deep.equal(resolve);
+    expect(store.getFixtureCursor("42")?.last_seq).to.equal(123);
   });
 
   it("replays a durable resolution only while the on-chain market is still locked", async () => {

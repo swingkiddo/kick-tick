@@ -5,6 +5,7 @@ import type { MarketRecord } from "../domain/markets";
 import { FillSettlementQueue } from "../clob/settlement";
 import { AnchorClient } from "../clients/anchor-client";
 import { TriggerAction } from "./triggers";
+import { isParticipantProofBlockedError } from "../settlement/errors";
 
 export interface CrankActionRunner {
   executeAction(action: TriggerAction): Promise<string>;
@@ -169,7 +170,11 @@ export class MarketActionExecutor {
       this.store.updateMarketAction(actionId, "CONFIRMED");
       this.changed(market.market);
     } catch (error) {
-      this.store.updateMarketAction(actionId, "FAILED", error instanceof Error ? error.message : String(error));
+      this.store.updateMarketAction(
+        actionId,
+        isParticipantProofBlockedError(error) ? "BLOCKED" : "FAILED",
+        error instanceof Error ? error.message : String(error),
+      );
       this.changed(market.market);
       throw error;
     }
