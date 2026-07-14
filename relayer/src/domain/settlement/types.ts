@@ -6,11 +6,13 @@ export type FillStatus =
   | "FAILED_RETRYABLE"
   | "FAILED_FINAL";
 
+export type FillKind = "DIRECT" | "MINT" | "MERGE";
+
 export interface Fill {
   id: string;
   market: string;
   market_sequence: bigint;
-  kind: "DIRECT" | "COMPLETE_SET";
+  kind: FillKind;
   maker_order_ids: string[];
   taker_order_ids: string[];
   buyer?: string;

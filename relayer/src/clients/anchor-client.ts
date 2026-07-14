@@ -64,5 +64,6 @@ export class AnchorClient {
   cleanupOrder(order: StoredOrder): Promise<string> { return this.fills.cleanupOrder(order); }
   closeFilledOrder(order: StoredOrder): Promise<string> { return this.fills.closeFilledOrder(order); }
   settleClobFill(fill: Fill, buyerOrder: string, sellerOrder: string): Promise<string> { return this.fills.settleClobFill(fill, buyerOrder, sellerOrder); }
-  settleCompleteSetFill(fill: Fill, orders: StoredOrder[]): Promise<string> { return this.fills.settleCompleteSetFill(fill, orders); }
+  settleMintFill(fill: Fill, orders: StoredOrder[]): Promise<string> { return this.fills.settleMintFill(fill, orders); }
+  settleMergeFill(fill: Fill, orders: StoredOrder[]): Promise<string> { return this.fills.settleMergeFill(fill, orders); }
 }

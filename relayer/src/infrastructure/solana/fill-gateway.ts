@@ -86,7 +86,8 @@ export class FillGateway {
         .transaction(),
     );
   }
-  async settleCompleteSetFill(
+  /** MINT is the relayer fill path; the deployed Anchor instruction remains settle_complete_set. */
+  async settleMintFill(
     fill: Fill,
     orders: StoredOrder[],
   ): Promise<string> {
@@ -140,6 +141,47 @@ export class FillGateway {
           tokenProgram: TOKEN_PROGRAM_ID,
         })
         .remainingAccounts(remainingAccounts)
+        .transaction(),
+    );
+  }
+
+  async settleMergeFill(fill: Fill, orders: StoredOrder[]): Promise<string> {
+    if (
+      fill.kind !== "MERGE" ||
+      orders.length !== 2 ||
+      fill.prices_bps.length !== 2 ||
+      orders.some((order, index) => order.outcome_index !== index || order.side !== "SELL") ||
+      orders[0].owner === orders[1].owner
+    ) {
+      throw new AnchorClientError("merge fills require distinct YES/NO SELL orders sorted by outcome index");
+    }
+    const market = new PublicKey(fill.market);
+    const participant = (order: StoredOrder) => {
+      const owner = new PublicKey(order.owner);
+      return {
+        owner,
+        account: this.pdas.userAccount(owner)[0],
+        vault: this.pdas.userVault(owner)[0],
+        position: this.pdas.position(market, owner)[0],
+        order: new PublicKey(order.order_pda),
+      };
+    };
+    return this.context.send(
+      (this.context.program.methods as any)
+        .settleMerge(
+          new BN(fill.market_sequence.toString()),
+          new BN(fill.quantity.toString()),
+        )
+        .accountsStrict({
+          relayer: this.context.walletPublicKey,
+          config: this.pdas.config()[0],
+          market,
+          marketVault: this.pdas.marketVault(market)[0],
+          collateralMint: this.context.config.collateralMint,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          yes: participant(orders[0]),
+          no: participant(orders[1]),
+        })
         .transaction(),
     );
   }

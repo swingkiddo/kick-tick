@@ -32,6 +32,9 @@ export class ClobRecovery {
         confirmed_fills.push(fill.id);
         continue;
       }
+      if (next < fill.market_sequence) {
+        throw new Error(`market ${fill.market} fill sequence regressed to ${next} before fill ${fill.id}`);
+      }
       const market = this.store.getMarket(fill.market);
       const nowSeconds = Math.floor(Date.now() / 1000);
       const chainState = market && chain.getMarketState ? await chain.getMarketState(fill.market) : market?.state;

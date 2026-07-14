@@ -32,7 +32,7 @@ describe("FillSettlementQueue recovery", () => {
     const anchor = {
       getNextFillSequence: async () => 0n,
       settleClobFill: async (pending: Fill) => { submitted.push(pending.id); return "tx-signature"; },
-      settleCompleteSetFill: async () => { throw new Error("unexpected complete-set fill"); },
+      settleMintFill: async () => { throw new Error("unexpected mint fill"); },
     } as unknown as ConstructorParameters<typeof FillSettlementQueue>[1];
     const queue = new FillSettlementQueue(store, anchor);
 
@@ -72,9 +72,63 @@ describe("FillSettlementQueue recovery", () => {
     expect(store.getOrder("buy")?.pending_quantity).to.equal(0n);
     expect(store.getOrder("sell")?.pending_quantity).to.equal(0n);
   });
+
+  it("submits MERGE orders in YES/NO outcome order", async () => {
+    store.insertOrder(order("yes-sell", "yes-owner", "SELL", 0));
+    store.insertOrder(order("no-sell", "no-owner", "SELL", 1));
+    const candidate = mergeFill();
+    store.reserveFill(candidate, new Map([["yes-sell", 100n], ["no-sell", 100n]]));
+    let submittedOrders: StoredOrder[] = [];
+    const queue = new FillSettlementQueue(store, {
+      settleMergeFill: async (_fill: Fill, orders: StoredOrder[]) => { submittedOrders = orders; return "merge-signature"; },
+    } as unknown as ConstructorParameters<typeof FillSettlementQueue>[1]);
+
+    await queue.submit(candidate);
+
+    expect(submittedOrders.map(candidateOrder => candidateOrder.id)).to.deep.equal(["yes-sell", "no-sell"]);
+    expect(store.getFill(candidate.id)).to.include({ status: "CONFIRMED", tx_signature: "merge-signature" });
+  });
+
+  it("keeps MERGE reservations on ambiguous submission and does not resubmit at equal sequence", async () => {
+    store.insertOrder(order("yes-sell", "yes-owner", "SELL", 0));
+    store.insertOrder(order("no-sell", "no-owner", "SELL", 1));
+    const candidate = mergeFill();
+    store.reserveFill(candidate, new Map([["yes-sell", 100n], ["no-sell", 100n]]));
+    let submissions = 0;
+    const queue = new FillSettlementQueue(store, {
+      settleMergeFill: async () => { submissions += 1; throw new Error("transport timeout"); },
+      getNextFillSequence: async () => 0n,
+    } as unknown as ConstructorParameters<typeof FillSettlementQueue>[1]);
+
+    await expectRejected(queue.submit(candidate));
+    const result = await queue.reconcileAndRetry();
+
+    expect(submissions).to.equal(1);
+    expect(result.retry).to.deep.equal([]);
+    expect(store.getFill(candidate.id)?.status).to.equal("UNKNOWN");
+    expect(store.getOrder("yes-sell")?.pending_quantity).to.equal(100n);
+    expect(store.getOrder("no-sell")?.pending_quantity).to.equal(100n);
+  });
+
+  it("confirms a late MERGE after a retry reports a sequence conflict", async () => {
+    store.insertOrder(order("yes-sell", "yes-owner", "SELL", 0));
+    store.insertOrder(order("no-sell", "no-owner", "SELL", 1));
+    const candidate = mergeFill();
+    store.reserveFill(candidate, new Map([["yes-sell", 100n], ["no-sell", 100n]]));
+    store.markFillFailed(candidate.id, "retry");
+    const queue = new FillSettlementQueue(store, {
+      settleMergeFill: async () => { throw new Error("InvalidFillSequence: Fill sequence is not the market's next sequence"); },
+      getNextFillSequence: async () => 1n,
+    } as unknown as ConstructorParameters<typeof FillSettlementQueue>[1]);
+
+    await queue.submit(candidate);
+
+    expect(store.getFill(candidate.id)?.status).to.equal("CONFIRMED");
+    expect(store.getOrder("yes-sell")).to.include({ remaining_quantity: 900n, pending_quantity: 0n });
+  });
 });
 
-function order(id: string, owner: string, side: StoredOrder["side"]): StoredOrder {
+function order(id: string, owner: string, side: StoredOrder["side"], outcome_index = 0): StoredOrder {
   const now = Date.now();
   return {
     id,
@@ -85,7 +139,7 @@ function order(id: string, owner: string, side: StoredOrder["side"]): StoredOrde
     market: "market-1",
     owner,
     side,
-    outcome_index: 0,
+    outcome_index,
     price_bps: 5_000,
     quantity: "1000",
     nonce: id,
@@ -99,6 +153,24 @@ function order(id: string, owner: string, side: StoredOrder["side"]): StoredOrde
     created_at: now,
     updated_at: now,
   };
+}
+
+function mergeFill(): Fill {
+  const now = Date.now();
+  return {
+    id: "merge-fill", market: "market-1", market_sequence: 0n, kind: "MERGE",
+    maker_order_ids: ["no-sell"], taker_order_ids: ["yes-sell"], prices_bps: [4_500, 5_000],
+    quantity: 100n, status: "MATCHED", created_at: now, updated_at: now,
+  };
+}
+
+async function expectRejected(promise: Promise<unknown>): Promise<void> {
+  try {
+    await promise;
+    expect.fail("expected promise to reject");
+  } catch {
+    // Expected rejection.
+  }
 }
 
 function fill(): Fill {

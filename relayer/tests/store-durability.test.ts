@@ -1,4 +1,5 @@
 import { expect } from "chai";
+import Database from "better-sqlite3";
 import { ClobStore } from "../src/clob/store";
 import { MIGRATIONS } from "../src/clob/persistence/migrations";
 
@@ -52,10 +53,10 @@ describe("ClobStore durable relayer state", () => {
         JSON.stringify({ type: "confirm_market" }), "PENDING", 0, null, 1, 1,
       );
 
-    store.db.exec(MIGRATIONS[MIGRATIONS.length - 1].sql);
+    store.db.exec(MIGRATIONS.find(migration => migration.name === "terminal_market_resolution")!.sql);
 
     expect(store.getMarket("legacy-market")?.state).to.equal("LOCKED");
-    expect(store.db.prepare("SELECT COUNT(*) AS count FROM market_actions WHERE action_type='CONFIRM'").get()).to.deep.equal({ count: 0 });
+    expect(store.db.prepare("SELECT COUNT(*) AS count FROM market_actions WHERE action_type='CONFIRM'").get()).to.deep.equal({ count: 0n });
   });
 
   it("persists and idempotently updates on-chain matches", () => {
@@ -77,5 +78,36 @@ describe("ClobStore durable relayer state", () => {
 
     expect(store.listMatches()).to.have.length(1);
     expect(store.getMatch("1783771409225")?.status).to.equal("LIVE");
+  });
+
+  it("migrates COMPLETE_SET fills to MINT without losing state and rejects unknown kinds", () => {
+    const db = new Database(":memory:");
+    const fillKindMigration = MIGRATIONS.find(migration => migration.name === "explicit_fill_kinds")!;
+    try {
+      for (const migration of MIGRATIONS.filter(migration => migration.version < fillKindMigration.version)) db.exec(migration.sql);
+      db.prepare(`INSERT INTO markets
+        (market,fixture_id,market_type,market_seq,outcome_count,expires_at,state,chain_fill_sequence,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`).run("legacy", "1", "GoalInWindow", "1", 2, 2_000_000_000, "OPEN", "0", 1, 1);
+      db.prepare(`INSERT INTO fills
+        (id,market,market_sequence,kind,maker_order_ids,taker_order_ids,prices_bps,quantity,status,tx_signature,error,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+          "legacy-fill", "legacy", 0, "COMPLETE_SET", '["yes"]', '["no"]', "[5500,4500]", "100",
+          "SUBMITTED", "durable-signature", "ambiguous confirmation", 10, 20,
+        );
+
+      db.exec(fillKindMigration.sql);
+
+      expect(db.prepare("SELECT kind,status,tx_signature,error,created_at,updated_at FROM fills WHERE id=?").get("legacy-fill")).to.deep.equal({
+        kind: "MINT", status: "SUBMITTED", tx_signature: "durable-signature",
+        error: "ambiguous confirmation", created_at: 10, updated_at: 20,
+      });
+      expect(() => db.prepare(`INSERT INTO fills
+        (id,market,market_sequence,kind,maker_order_ids,taker_order_ids,prices_bps,quantity,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+          "bad", "legacy", 1, "COMPLETE_SET", "[]", "[]", "[]", "100", "MATCHED", 1, 1,
+        )).to.throw("CHECK constraint failed");
+    } finally {
+      db.close();
+    }
   });
 });

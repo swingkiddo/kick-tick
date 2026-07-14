@@ -36,21 +36,45 @@ matching-engine emits MATCHED fill
 FillSettlementQueue.submit(fill)
   │
   ├── serialize per market
-  ├── anchor-client.settleClobFill(fill)
-  │     └── direct fills settle buyer/seller positions
-  ├── anchor-client.settleCompleteSetFill(fill, orders sorted by outcome)
-  │     └── complete-set fills settle exactly two binary outcomes
+  ├── DIRECT → anchor-client.settleClobFill(fill)
+  │     └── one outcome's crossing BUY/SELL orders
+  ├── MINT → anchor-client.settleMintFill(fill, orders sorted by outcome)
+  │     └── complementary binary BUY orders mint YES/NO shares
+  ├── MERGE → anchor-client.settleMergeFill(fill, orders sorted by outcome)
+  │     └── complementary binary SELL orders burn YES/NO shares
   ├── confirmFill / markFillSubmitted
   └── durably enqueue close_filled_order for every newly Filled order
 ```
 
 When a relayer restarts, it reloads `MATCHED` and `SUBMITTED` fills from SQLite, compares them to on-chain `fillSequence`, and either confirms the fill or retries the queue.
 
-Complete-set orders are expanded from SQLite into full `StoredOrder` records,
-sorted by `outcome_index`, and submitted as YES then NO. Ternary CLOB orders are
-rejected before matching. BUY reserve views use the same ceil calculation as
-the program, and the manual Order PDA decoder expects the current 110-byte
-layout with `nonce` at byte offset 100.
+The matcher considers exactly three durable fill kinds in priority order:
+`DIRECT`, then `MINT`, then `MERGE`. Every book uses best-price/time priority,
+with `priority_at` and order id as deterministic tie breakers. `MINT` requires
+distinct owners and complementary BUY limits whose sum is at least 10,000 bps;
+the maker keeps its limit and the taker receives the residual price. `MERGE`
+requires distinct owners and complementary SELL limits whose sum is at most
+10,000 bps. Its durable price vector is always `[YES, NO]`, while the program
+calculates payouts from the signed Order limits.
+
+MINT and MERGE orders are expanded from SQLite into full `StoredOrder` records
+and sorted by `outcome_index`. For MERGE, `accountsStrict` maps outcome 0 into
+the nested `yes { owner, account, vault, position, order }` group and outcome 1
+into the equivalent `no` group, regardless of which order is maker or taker.
+Ternary CLOB orders are rejected before matching. BUY reserve views use the
+same ceil calculation as the program, and the manual Order PDA decoder expects
+the current 110-byte layout with `nonce` at byte offset 100.
+
+SQLite migration 12 rebuilds `fills.kind` with a strict
+`CHECK (kind IN ('DIRECT','MINT','MERGE'))`. Existing `COMPLETE_SET` rows become
+`MINT`; fill status, transaction signature, error, timestamps, and reservation
+state are preserved. New and migrated databases no longer accept or write
+`COMPLETE_SET`.
+
+`settleMintFill` calls the already-deployed Anchor IDL method
+`settleCompleteSet`; this compatibility boundary is intentional. The legacy
+instruction name does not appear in durable fill kinds or relayer domain APIs,
+while Task 5.2 leaves Rust and IDL unchanged.
 
 ### Fill state machine
 
@@ -61,7 +85,13 @@ MATCHED → SUBMITTED → CONFIRMED
    └───────────── FAILED_RETRYABLE / FAILED_FINAL
 ```
 
-`UNKNOWN` must keep the reservation. It is not safe to release or resubmit until signature status and the on-chain market `fillSequence` have been checked.
+`UNKNOWN` and `SUBMITTED` at an equal on-chain sequence keep their reservation
+and are not resubmitted. `MATCHED` and `FAILED_RETRYABLE` at an equal sequence
+may retry. A chain sequence greater than the durable fill sequence confirms any
+fill kind, including MERGE, without another transaction; a lower sequence is a
+regression error. After a retry receives `InvalidFillSequence`, the relayer
+reads the market sequence again before releasing anything, so a late-confirmed
+MERGE is recorded as confirmed rather than failed.
 
 After a fill is confirmed locally, each fully consumed order receives a
 durable `FILLED` cleanup intent. The relayer submits `close_filled_order` and

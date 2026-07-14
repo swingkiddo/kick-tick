@@ -98,6 +98,17 @@ describe("ClobStore fill state invariants", () => {
     expect(store.listPendingFills().map(candidate => candidate.id)).to.deep.equal([first.id]);
   });
 
+  it("rolls back both reservations and the fill when the second order cannot be reserved", () => {
+    const candidate = fill("rollback", 0n);
+    const quantitiesToReserve = new Map<string, bigint>([["buy", 100n], ["missing-sell", 100n]]);
+
+    expect(() => store.reserveFill(candidate, quantitiesToReserve)).to.throw("cannot reserve order missing-sell");
+
+    expect(store.getOrder("buy")?.pending_quantity).to.equal(0n);
+    expect(store.getOrder("sell")?.pending_quantity).to.equal(0n);
+    expect(store.getFill(candidate.id)).to.equal(undefined);
+  });
+
 });
 
 function order(id: string, owner: string, side: StoredOrder["side"]): StoredOrder {

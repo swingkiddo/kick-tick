@@ -50,15 +50,27 @@ export class FillSettlementQueue extends EventEmitter {
     }
 
     try {
-      const signature = fill.kind === "COMPLETE_SET"
-        ? await this.anchor.settleCompleteSetFill(fill, [...fill.maker_order_ids, ...fill.taker_order_ids]
-          .map(id => {
-            const order = this.store.getOrder(id);
-            if (!order) throw new Error(`missing complete-set order ${id}`);
-            return order;
-          })
-          .sort((a, b) => a.outcome_index - b.outcome_index))
-        : await this.anchor.settleClobFill(fill, this.orderPdaFor(fill, fill.buyer!), this.orderPdaFor(fill, fill.seller!));
+      let signature: string;
+      switch (fill.kind) {
+        case "DIRECT":
+          if (!fill.buyer || !fill.seller) throw new Error(`direct fill ${fill.id} is missing participants`);
+          signature = await this.anchor.settleClobFill(
+            fill,
+            this.orderPdaFor(fill, fill.buyer),
+            this.orderPdaFor(fill, fill.seller),
+          );
+          break;
+        case "MINT":
+          signature = await this.anchor.settleMintFill(fill, this.ordersByOutcome(fill));
+          break;
+        case "MERGE":
+          signature = await this.anchor.settleMergeFill(fill, this.ordersByOutcome(fill));
+          break;
+        default: {
+          const exhaustive: never = fill.kind;
+          throw new Error(`unsupported fill kind ${exhaustive}`);
+        }
+      }
       this.store.markFillSubmitted(fill.id, signature);
       this.store.confirmFill(fill.id);
       this.emit("confirmed", this.store.getFill(fill.id));
@@ -70,12 +82,34 @@ export class FillSettlementQueue extends EventEmitter {
         // A timeout/transport error does not prove the transaction failed. Keep the
         // reservation until reconciliation observes the market fill sequence.
         this.store.markFillUnknown(fill.id, message);
+      } else if (/InvalidFillSequence|Fill sequence is not the market's next sequence/i.test(message)) {
+        const next = await this.anchor.getNextFillSequence(fill.market);
+        if (next > fill.market_sequence) {
+          this.store.confirmFill(fill.id);
+          this.emit("confirmed", this.store.getFill(fill.id));
+          return;
+        }
+        if (next < fill.market_sequence) {
+          this.store.markFillUnknown(fill.id, `${message}; chain sequence regressed to ${next}`);
+          throw new Error(`market ${fill.market} fill sequence regressed to ${next} before fill ${fill.id}`);
+        }
+        this.store.releaseFill(fill.id, message);
       } else {
         this.store.releaseFill(fill.id, message);
       }
       this.emit("failed", this.store.getFill(fill.id), error);
       throw error;
     }
+  }
+
+  private ordersByOutcome(fill: Fill) {
+    return [...fill.maker_order_ids, ...fill.taker_order_ids]
+      .map(id => {
+        const order = this.store.getOrder(id);
+        if (!order) throw new Error(`missing ${fill.kind.toLowerCase()} order ${id}`);
+        return order;
+      })
+      .sort((a, b) => a.outcome_index - b.outcome_index);
   }
 
   private orderPdaFor(fill: Fill, owner: string): string {
@@ -96,6 +130,8 @@ export class FillSettlementQueue extends EventEmitter {
         confirmed.push(fill.id);
       } else if (next === fill.market_sequence && (fill.status === "MATCHED" || fill.status === "FAILED_RETRYABLE")) {
         retry.push(fill.id);
+      } else if (next < fill.market_sequence) {
+        throw new Error(`market ${fill.market} fill sequence regressed to ${next} before fill ${fill.id}`);
       }
     }
     return { confirmed, retry };
