@@ -174,6 +174,21 @@ based winner outcome index and moves the market directly to `Resolved`.
 The relayer must derive that index from the correlated event and sequence in
 `program/PREDICATES.md`; a timeout is not permission to synthesize `No`.
 
+### Immediate resolution finality
+
+Both resolution instructions make the direct, terminal
+`Locked -> Resolved` transition. A proof-backed market becomes `Resolved` only
+after its TxOracle CPI succeeds; `PenaltyShot` and `VARCheck` instead trust the
+configured relayer to select the winner passed to `resolve_market_offchain`.
+There is no pending confirmation state or challenge delay. Immediate finality
+is an accepted product limitation, not a temporary implementation detail.
+
+Scoped emergency pause and separate matcher, resolver, and guardian roles are
+planned for Phase 6. They are not implemented in the current program and must
+not be treated as current protection or as a post-resolution challenge path.
+Once implemented, those controls will limit or stop trusted resolution before
+it executes; they will not restore a pending confirmation state.
+
 ### `void_market`
 
 Admin-only transition to `Voided`. The market's `void_payout_bps` values define

@@ -294,9 +294,19 @@ All market-resolution transactions use `ComputeBudgetProgram.setComputeUnitLimit
 resolve_market_with_proof / resolve_market_offchain → Resolved
 ```
 
-Resolution is terminal in the same transaction. The relayer is the explicit
-trust boundary for `resolve_market_offchain`; proof-backed resolution remains
-authenticated by TxOracle CPI.
+Resolution makes the direct, terminal `Locked -> Resolved` transition in the
+same transaction. Proof-backed markets become `Resolved` only after a
+successful TxOracle CPI. `PenaltyShot` and `VARCheck` do not use that proof
+path: they trust the configured relayer to select the winner submitted through
+`resolve_market_offchain`.
+
+There is no pending confirmation state or challenge delay. Immediate finality
+is an accepted product limitation, not a temporary implementation detail, so
+recovery never creates a follow-up confirmation action. Scoped emergency pause
+and separate matcher, resolver, and guardian roles are planned for Phase 6 and
+are not implemented today. Once implemented, they will control trusted
+resolution before execution rather than reintroduce post-resolution
+confirmation.
 
 ### Error Recovery
 

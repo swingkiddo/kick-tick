@@ -16,7 +16,10 @@ tags: [program, overview, PDA]
 
 ## Purpose
 
-Sub-minute prediction markets on Solana. Trustless market resolution via CPI to the TxOracle program. Users trade USDC-denominated shares on real-time soccer events through CLOB markets with on-chain Merkle proof verification.
+Sub-minute prediction markets on Solana. Proof-backed markets resolve through
+CPI to the TxOracle program, while `PenaltyShot` and `VARCheck` use trusted
+configured-relayer resolution. Users trade USDC-denominated shares on real-time
+soccer events through CLOB markets with on-chain Merkle proof verification.
 
 ## Key Concepts
 

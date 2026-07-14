@@ -82,6 +82,21 @@ tags: [data-flow, SSE, CPI, WebSocket]
 7. **WebSocket:** Relayer pushes market status updates to frontend
 8. **Frontend:** User sees live market state, places bets via wallet
 
+## Resolution finality and trust boundary
+
+All successful resolution paths make the direct, terminal
+`Locked -> Resolved` transition. Proof-backed markets become `Resolved` only
+after the TxOracle CPI succeeds. `PenaltyShot` and `VARCheck` bypass the proof
+pipeline and trust the configured relayer to select the outcome submitted via
+`resolve_market_offchain`.
+
+KickTick intentionally has no pending confirmation state or challenge delay;
+immediate finality is an accepted product limitation rather than a temporary
+implementation detail. Scoped emergency pause and separate matcher, resolver,
+and guardian roles belong to Phase 6 and are not implemented in the current
+system. Once implemented, those controls will act before trusted resolution,
+not as a post-resolution challenge or confirmation step.
+
 ## SSE Event Types (TxLINE Soccer Feed)
 
 Key actions that drive market triggers:
