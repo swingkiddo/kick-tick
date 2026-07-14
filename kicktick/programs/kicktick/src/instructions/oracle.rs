@@ -3,7 +3,7 @@ use anchor_lang::solana_program;
 
 use crate::constants::*;
 use crate::errors::KickTickError;
-use crate::instructions::market::resolve_pending;
+use crate::instructions::market::resolve_market;
 use crate::state::*;
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug)]
@@ -242,7 +242,7 @@ pub fn resolve_market_with_proof_handler(
         )?;
         ternary_winner(primary_matches, secondary_matches)?
     };
-    resolve_pending(
+    resolve_market(
         &mut ctx.accounts.market,
         winner,
         Clock::get()?.unix_timestamp,
@@ -282,7 +282,7 @@ pub fn resolve_market_with_proof_v3_handler(
         )?;
         ternary_winner(primary, secondary)?
     };
-    resolve_pending(&mut ctx.accounts.market, winner, Clock::get()?.unix_timestamp)
+    resolve_market(&mut ctx.accounts.market, winner, Clock::get()?.unix_timestamp)
 }
 
 fn validate_common_v3(

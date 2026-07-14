@@ -101,10 +101,6 @@ pub mod kicktick {
         instructions::oracle::resolve_market_with_proof_v3_handler(ctx, payload)
     }
 
-    pub fn confirm_market(ctx: Context<ConfirmMarket>) -> Result<()> {
-        instructions::market::confirm_market_handler(ctx)
-    }
-
     pub fn void_market(ctx: Context<VoidMarket>) -> Result<()> {
         instructions::market::void_market_handler(ctx)
     }

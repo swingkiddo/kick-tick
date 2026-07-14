@@ -25,6 +25,8 @@ import {
   findMarketVaultPda,
   findPositionPda,
   MARKET_TYPE,
+  COLLATERAL_MINT,
+  TOKEN_PROGRAM_ID,
 } from './setup';
 
 describe('KickTick — standalone validator + deploy + init_config', () => {
@@ -223,6 +225,8 @@ describe('create match + binary market', () => {
         config: configPda,
         market: marketPda,
         marketVault: vaultPda,
+        collateralMint: COLLATERAL_MINT,
+        tokenProgram: TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
       .rpc();
@@ -333,6 +337,8 @@ describe('buy & sell shares', () => {
         config: configPda,
         market: marketPda,
         marketVault: vaultPda,
+        collateralMint: COLLATERAL_MINT,
+        tokenProgram: TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
       .rpc();

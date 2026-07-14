@@ -24,7 +24,7 @@ import {
 
 type Side = 'buy' | 'sell';
 type Status = 'open' | 'partial' | 'filled' | 'cancelled';
-type MarketStatus = 'open' | 'locked' | 'resolvedPending' | 'resolved' | 'voided';
+type MarketStatus = 'open' | 'locked' | 'resolved' | 'voided';
 
 interface UserModel {
   wallet: Keypair;
@@ -611,12 +611,7 @@ describe('KT-INV model-based accounting', () => {
     await step(
       `resolve(${winner})`,
       () => program.methods.resolveMarketOffchain(winner).accounts({ relayer: provider.wallet.publicKey, config: configPda, market: market.key }).rpc(),
-      () => { market.status = 'resolvedPending'; market.winner = winner; },
-    );
-    await step(
-      'confirm',
-      () => program.methods.confirmMarket().accounts({ authority: provider.wallet.publicKey, config: configPda, market: market.key }).rpc(),
-      () => { market.status = 'resolved'; },
+      () => { market.status = 'resolved'; market.winner = winner; },
     );
   }
 
@@ -755,7 +750,7 @@ describe('KT-INV model-based accounting', () => {
         if (!pos.claimed && market.status === 'resolved') unclaimedLiability += pos.shares[market.winner as 0 | 1];
         if (!pos.claimed && market.status === 'voided') unclaimedLiability += (pos.shares[0] * 5_000n) / 10_000n + (pos.shares[1] * 5_000n) / 10_000n;
       }
-      if (['open', 'locked', 'resolvedPending'].includes(market.status)) {
+      if (['open', 'locked'].includes(market.status)) {
         assert.equal(totals[0].toString(), totals[1].toString(), 'KT-INV-SET-001 share conservation');
         assert.equal(totals[0].toString(), market.collateral.toString(), 'KT-INV-SET-001 collateral backing');
       } else {

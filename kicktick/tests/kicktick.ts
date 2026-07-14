@@ -14,6 +14,10 @@ import {
   findMarketVaultPda,
   findPositionPda,
   findConfigPda,
+  createFundedTokenAccount,
+  COLLATERAL_MINT,
+  TOKEN_PROGRAM_ID,
+  tokenBalance,
   TXORACLE_PROGRAM_ID,
   DAILY_SCORES_MERKLE_ROOTS,
 } from './setup';
@@ -28,6 +32,8 @@ describe('KickTick CLOB', () => {
   const relayer = loadWallet('wallet-03');
   const user1 = loadWallet('wallet-04');
   const user2 = loadWallet('wallet-05');
+  let user1Source: PublicKey;
+  let user2Source: PublicKey;
 
   before(async () => {
     await setupReady;
@@ -46,6 +52,8 @@ describe('KickTick CLOB', () => {
       );
       await provider.sendAndConfirm(tx);
     }
+    user1Source = await createFundedTokenAccount(user1, 2_000_000_000n);
+    user2Source = await createFundedTokenAccount(user2, 2_000_000_000n);
   });
 
   // ============================================================
@@ -98,6 +106,9 @@ describe('KickTick CLOB', () => {
           user: user1.publicKey,
           userAccount: userAccountPda,
           userVault: userVaultPda,
+          config: configPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .signers([user1])
@@ -110,8 +121,8 @@ describe('KickTick CLOB', () => {
 
       const vaultInfo = await provider.connection.getAccountInfo(userVaultPda);
       assert.ok(vaultInfo !== null, 'vault PDA exists');
-      assert.ok(vaultInfo!.owner.equals(SystemProgram.programId), 'vault is system-owned');
-      assert.equal(vaultInfo!.data.length, 0, 'vault has zero data');
+      assert.ok(vaultInfo!.owner.equals(TOKEN_PROGRAM_ID), 'vault is token-owned');
+      assert.ok(vaultInfo!.data.length > 0, 'vault has token data');
       assert.ok(vaultInfo!.lamports > 0, 'vault holds rent');
     });
 
@@ -124,6 +135,9 @@ describe('KickTick CLOB', () => {
           user: user1.publicKey,
           userAccount: userAccountPda,
           userVault: userVaultPda,
+          config: configPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .signers([user1])
@@ -144,7 +158,7 @@ describe('KickTick CLOB', () => {
       const userAccountPda = findUserPda(user1.publicKey, program.programId);
       const userVaultPda = findUserVaultPda(user1.publicKey, program.programId);
 
-      const vaultBefore = await provider.connection.getBalance(userVaultPda);
+      const vaultBefore = await tokenBalance(userVaultPda);
       const depositAmount = new anchor.BN(0.5 * LAMPORTS_PER_SOL);
 
       await program.methods.deposit(depositAmount)
@@ -152,13 +166,17 @@ describe('KickTick CLOB', () => {
           user: user1.publicKey,
           userAccount: userAccountPda,
           userVault: userVaultPda,
+          userSource: user1Source,
+          config: configPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .signers([user1])
         .rpc();
 
-      const vaultAfter = await provider.connection.getBalance(userVaultPda);
-      assert.equal(vaultAfter - vaultBefore, Number(depositAmount), 'vault balance increased');
+      const vaultAfter = await tokenBalance(userVaultPda);
+      assert.equal(Number(vaultAfter - vaultBefore), Number(depositAmount), 'vault balance increased');
 
       const account = await program.account.userAccount.fetch(userAccountPda);
       assert.equal(account.availableBalance.toNumber(), Number(depositAmount), 'available balance updated');
@@ -174,6 +192,10 @@ describe('KickTick CLOB', () => {
             user: user1.publicKey,
             userAccount: userAccountPda,
             userVault: userVaultPda,
+            userSource: user1Source,
+            config: configPda,
+            collateralMint: COLLATERAL_MINT,
+            tokenProgram: TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
           })
           .signers([user1])
@@ -196,6 +218,10 @@ describe('KickTick CLOB', () => {
           user: user1.publicKey,
           userAccount: userAccountPda,
           userVault: userVaultPda,
+          userSource: user1Source,
+          config: configPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .signers([user1])
@@ -220,6 +246,9 @@ describe('KickTick CLOB', () => {
           user: user2.publicKey,
           userAccount: userAccountPda,
           userVault: userVaultPda,
+          config: configPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .signers([user2])
@@ -230,6 +259,10 @@ describe('KickTick CLOB', () => {
           user: user2.publicKey,
           userAccount: userAccountPda,
           userVault: userVaultPda,
+          userSource: user2Source,
+          config: configPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .signers([user2])
@@ -252,27 +285,31 @@ describe('KickTick CLOB', () => {
 
       const accountBefore = await program.account.userAccount.fetch(userAccountPda);
       const withdrawAmount = new anchor.BN(0.1 * LAMPORTS_PER_SOL);
-      const vaultBefore = await provider.connection.getBalance(userVaultPda);
+      const vaultBefore = await tokenBalance(userVaultPda);
 
       await program.methods.withdraw(withdrawAmount)
         .accounts({
           user: user1.publicKey,
           userAccount: userAccountPda,
           userVault: userVaultPda,
+          userDestination: user1Source,
+          config: configPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .signers([user1])
         .rpc();
 
       const accountAfter = await program.account.userAccount.fetch(userAccountPda);
-      const vaultAfter = await provider.connection.getBalance(userVaultPda);
+      const vaultAfter = await tokenBalance(userVaultPda);
 
       assert.equal(
         accountAfter.availableBalance.toNumber(),
         accountBefore.availableBalance.toNumber() - Number(withdrawAmount),
         'balance decreased',
       );
-      assert.equal(vaultAfter - vaultBefore, -Number(withdrawAmount), 'vault balance decreased');
+      assert.equal(Number(vaultAfter - vaultBefore), -Number(withdrawAmount), 'vault balance decreased');
     });
 
     it('withdraw rejects zero amount', async () => {
@@ -285,6 +322,10 @@ describe('KickTick CLOB', () => {
             user: user1.publicKey,
             userAccount: userAccountPda,
             userVault: userVaultPda,
+            userDestination: user1Source,
+            config: configPda,
+            collateralMint: COLLATERAL_MINT,
+            tokenProgram: TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
           })
           .signers([user1])
@@ -308,6 +349,10 @@ describe('KickTick CLOB', () => {
             user: user1.publicKey,
             userAccount: userAccountPda,
             userVault: userVaultPda,
+            userDestination: user1Source,
+            config: configPda,
+            collateralMint: COLLATERAL_MINT,
+            tokenProgram: TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
           })
           .signers([user1])
@@ -328,6 +373,10 @@ describe('KickTick CLOB', () => {
             user: user2.publicKey,
             userAccount: userAccountPda,
             userVault: userVaultPda,
+            userDestination: user2Source,
+            config: configPda,
+            collateralMint: COLLATERAL_MINT,
+            tokenProgram: TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
           })
           .signers([user2])

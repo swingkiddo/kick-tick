@@ -20,7 +20,6 @@ pub enum MarketType {
 pub enum MarketStatus {
     Open,
     Locked,
-    ResolvedPending,
     Resolved,
     Voided,
 }

@@ -197,7 +197,6 @@ mod tests {
         assert!(market_allows_terminal_cleanup(MarketStatus::Open, 100, 100));
         for status in [
             MarketStatus::Locked,
-            MarketStatus::ResolvedPending,
             MarketStatus::Resolved,
             MarketStatus::Voided,
         ] {

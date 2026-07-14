@@ -54,14 +54,6 @@ pub struct ResolveMarketOffchain<'info> {
 }
 
 #[derive(Accounts)]
-pub struct ConfirmMarket<'info> {
-    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
-    pub config: Account<'info, Config>,
-    #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
-    pub market: Account<'info, Market>,
-}
-
-#[derive(Accounts)]
 pub struct VoidMarket<'info> {
     pub authority: Signer<'info>,
     #[account(seeds = [SEED_CONFIG], bump = config.bump,
@@ -148,26 +140,13 @@ pub fn resolve_market_offchain_handler(
         !Market::requires_oracle(market.market_type),
         KickTickError::OracleResolutionRequired
     );
-    resolve_pending(market, winner, Clock::get()?.unix_timestamp)
-}
-
-pub fn confirm_market_handler(ctx: Context<ConfirmMarket>) -> Result<()> {
-    let market = &mut ctx.accounts.market;
-    require!(
-        market.status == MarketStatus::ResolvedPending,
-        KickTickError::MarketNotResolved
-    );
-    market.status = MarketStatus::Resolved;
-    Ok(())
+    resolve_market(market, winner, Clock::get()?.unix_timestamp)
 }
 
 pub fn void_market_handler(ctx: Context<VoidMarket>) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(
-        matches!(
-            market.status,
-            MarketStatus::Open | MarketStatus::Locked | MarketStatus::ResolvedPending
-        ),
+        matches!(market.status, MarketStatus::Open | MarketStatus::Locked),
         KickTickError::MarketNotTerminal
     );
     market.status = MarketStatus::Voided;
@@ -175,7 +154,7 @@ pub fn void_market_handler(ctx: Context<VoidMarket>) -> Result<()> {
     Ok(())
 }
 
-pub fn resolve_pending(market: &mut Market, winner: u8, now: i64) -> Result<()> {
+pub fn resolve_market(market: &mut Market, winner: u8, now: i64) -> Result<()> {
     require!(
         market.status == MarketStatus::Locked,
         KickTickError::MarketNotLocked
@@ -186,6 +165,6 @@ pub fn resolve_pending(market: &mut Market, winner: u8, now: i64) -> Result<()> 
     );
     market.winner = Some(winner);
     market.resolved_at = now;
-    market.status = MarketStatus::ResolvedPending;
+    market.status = MarketStatus::Resolved;
     Ok(())
 }

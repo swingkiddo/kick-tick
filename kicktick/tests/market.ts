@@ -14,6 +14,8 @@ import {
   MARKET_TYPE,
   MIN_DURATION,
   MAX_DURATION,
+  COLLATERAL_MINT,
+  TOKEN_PROGRAM_ID,
 } from './setup';
 
 describe('Market lifecycle', () => {
@@ -22,6 +24,8 @@ describe('Market lifecycle', () => {
   let configPda: PublicKey;
 
   const relayer = loadWallet('wallet-06');
+  let fixtureNonce = 0;
+  const uniqueFixtureId = () => new anchor.BN(Date.now() * 1000 + fixtureNonce++);
 
   before(async () => {
     await setupReady;
@@ -49,7 +53,7 @@ describe('Market lifecycle', () => {
 
   describe('init_market', () => {
     it('creates a binary market (VARCheck) with correct defaults', async () => {
-      const fixtureId = new anchor.BN(Date.now());
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(1);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
       const vaultPda = findMarketVaultPda(marketPda, program.programId);
@@ -60,13 +64,15 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 1, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(120),
+          new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -93,7 +99,7 @@ describe('Market lifecycle', () => {
     });
 
     it('creates a ternary market (NextGoalSide) with 3 outcomes', async () => {
-      const fixtureId = new anchor.BN(Date.now() + 1);
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(2);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.NextGoalSide, marketSeq, program.programId);
       const vaultPda = findMarketVaultPda(marketPda, program.programId);
@@ -111,6 +117,8 @@ describe('Market lifecycle', () => {
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -121,7 +129,7 @@ describe('Market lifecycle', () => {
     });
 
     it('creates a ternary market (PenaltyShootoutShot) with 3 outcomes', async () => {
-      const fixtureId = new anchor.BN(Date.now() + 1);
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(3);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.PenaltyShootoutShot, marketSeq, program.programId);
       const vaultPda = findMarketVaultPda(marketPda, program.programId);
@@ -139,6 +147,8 @@ describe('Market lifecycle', () => {
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -161,13 +171,15 @@ describe('Market lifecycle', () => {
             { varCheck: {} },
             marketSeq,
             { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
           )
           .accounts({
             authority: provider.wallet.publicKey,
             config: configPda,
             market: marketPda,
             marketVault: vaultPda,
+            collateralMint: COLLATERAL_MINT,
+            tokenProgram: TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
           })
           .rpc();
@@ -178,7 +190,7 @@ describe('Market lifecycle', () => {
     });
 
     it('rejects deadline below MIN_MARKET_DURATION (15s)', async () => {
-      const fixtureId = new anchor.BN(Date.now() + 2);
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(101);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
       const vaultPda = findMarketVaultPda(marketPda, program.programId);
@@ -197,6 +209,8 @@ describe('Market lifecycle', () => {
             config: configPda,
             market: marketPda,
             marketVault: vaultPda,
+            collateralMint: COLLATERAL_MINT,
+            tokenProgram: TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
           })
           .rpc();
@@ -207,7 +221,7 @@ describe('Market lifecycle', () => {
     });
 
     it('rejects deadline above MAX_MARKET_DURATION (300s)', async () => {
-      const fixtureId = new anchor.BN(Date.now() + 3);
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(102);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
       const vaultPda = findMarketVaultPda(marketPda, program.programId);
@@ -226,6 +240,8 @@ describe('Market lifecycle', () => {
             config: configPda,
             market: marketPda,
             marketVault: vaultPda,
+            collateralMint: COLLATERAL_MINT,
+            tokenProgram: TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
           })
           .rpc();
@@ -236,7 +252,7 @@ describe('Market lifecycle', () => {
     });
 
     it('rejects non-admin authority', async () => {
-      const fixtureId = new anchor.BN(Date.now() + 4);
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(103);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
       const vaultPda = findMarketVaultPda(marketPda, program.programId);
@@ -248,13 +264,15 @@ describe('Market lifecycle', () => {
             { varCheck: {} },
             marketSeq,
             { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
           )
           .accounts({
             authority: relayer.publicKey,
             config: configPda,
             market: marketPda,
             marketVault: vaultPda,
+            collateralMint: COLLATERAL_MINT,
+            tokenProgram: TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
           })
           .signers([relayer])
@@ -266,7 +284,7 @@ describe('Market lifecycle', () => {
     });
 
     it('rejects duplicate market PDA (same fixture + type + seq)', async () => {
-      const fixtureId = new anchor.BN(Date.now() + 5);
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(200);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
       const vaultPda = findMarketVaultPda(marketPda, program.programId);
@@ -280,6 +298,8 @@ describe('Market lifecycle', () => {
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -293,6 +313,8 @@ describe('Market lifecycle', () => {
             config: configPda,
             market: marketPda,
             marketVault: vaultPda,
+            collateralMint: COLLATERAL_MINT,
+            tokenProgram: TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
           })
           .rpc();
@@ -304,7 +326,7 @@ describe('Market lifecycle', () => {
     });
 
     it('accepts boundary duration MIN_MARKET_DURATION (15s)', async () => {
-      const fixtureId = new anchor.BN(Date.now() + 6);
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(300);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
       const vaultPda = findMarketVaultPda(marketPda, program.programId);
@@ -322,6 +344,8 @@ describe('Market lifecycle', () => {
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -331,7 +355,7 @@ describe('Market lifecycle', () => {
     });
 
     it('accepts boundary duration MAX_MARKET_DURATION (300s)', async () => {
-      const fixtureId = new anchor.BN(Date.now() + 7);
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(301);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
       const vaultPda = findMarketVaultPda(marketPda, program.programId);
@@ -349,6 +373,8 @@ describe('Market lifecycle', () => {
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -365,7 +391,7 @@ describe('Market lifecycle', () => {
   describe('lock_market', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-      const fixtureId = new anchor.BN(Date.now() + 100);
+      const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -378,13 +404,15 @@ describe('Market lifecycle', () => {
           { penaltyShot: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -426,7 +454,7 @@ describe('Market lifecycle', () => {
   describe('lock_market (expiration)', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -440,13 +468,15 @@ describe('Market lifecycle', () => {
           { penaltyShot: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(120),
+          new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -477,7 +507,7 @@ describe('Market lifecycle', () => {
   describe('lock_market (non-relayer before expiry)', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -497,6 +527,8 @@ describe('Market lifecycle', () => {
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -529,7 +561,7 @@ describe('Market lifecycle', () => {
   describe('resolve_market_offchain', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -549,6 +581,8 @@ describe('Market lifecycle', () => {
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -561,7 +595,7 @@ describe('Market lifecycle', () => {
         .rpc();
     });
 
-    it('relayer resolves locked market to ResolvedPending', async () => {
+    it('relayer resolves locked market directly to Resolved', async () => {
       await program.methods
         .resolveMarketOffchain(0)
         .accounts({ relayer: relayer.publicKey, config: configPda, market: marketPda })
@@ -569,12 +603,12 @@ describe('Market lifecycle', () => {
         .rpc();
 
       const market = await program.account.market.fetch(marketPda);
-      assert.deepEqual(market.status, { resolvedPending: {} }, 'status = ResolvedPending');
+      assert.deepEqual(market.status, { resolved: {} }, 'status = Resolved');
       assert.deepEqual(market.winner, { value: 0 }, 'winner = Some(0)');
       assert.ok(market.resolvedAt.toNumber() > 0, 'resolved_at set');
     });
 
-    it('rejects resolving a ResolvedPending market', async () => {
+    it('rejects resolving an already Resolved market', async () => {
       try {
         await program.methods
           .resolveMarketOffchain(1)
@@ -591,7 +625,7 @@ describe('Market lifecycle', () => {
   describe('resolve_market_offchain (oracle-required type)', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -605,13 +639,15 @@ describe('Market lifecycle', () => {
           { goalInWindow: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -640,7 +676,7 @@ describe('Market lifecycle', () => {
   describe('resolve_market_offchain (invalid outcome index)', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -653,13 +689,15 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -672,6 +710,7 @@ describe('Market lifecycle', () => {
     });
 
     it('rejects winner >= outcome_count', async () => {
+      const before = await program.account.market.fetch(marketPda);
       try {
         // VARCheck is binary (2 outcomes), winner=2 is invalid
         await program.methods
@@ -683,13 +722,17 @@ describe('Market lifecycle', () => {
       } catch (err: any) {
         assert.ok(err.toString().includes('InvalidOutcomeIndex'), `Expected InvalidOutcomeIndex, got: ${err}`);
       }
+      const after = await program.account.market.fetch(marketPda);
+      assert.deepEqual(after.status, before.status, 'status is unchanged');
+      assert.deepEqual(after.winner, before.winner, 'winner is unchanged');
+      assert.equal(after.resolvedAt.toString(), before.resolvedAt.toString(), 'resolved_at is unchanged');
     });
   });
 
   describe('resolve_market_offchain (non-relayer)', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -702,13 +745,15 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -734,109 +779,13 @@ describe('Market lifecycle', () => {
   });
 
   // ============================================================
-  // confirm_market
-  // ============================================================
-
-  describe('confirm_market', () => {
-    let marketPda: PublicKey;
-    let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
-    const marketSeq = new anchor.BN(1);
-
-    before(async () => {
-      marketPda = findMarketPda(fixtureId, MARKET_TYPE.PenaltyShot, marketSeq, program.programId);
-      vaultPda = findMarketVaultPda(marketPda, program.programId);
-
-      await program.methods
-        .initMarket(
-          fixtureId,
-          { penaltyShot: {} },
-          marketSeq,
-          { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(120),
-        )
-        .accounts({
-          authority: provider.wallet.publicKey,
-          config: configPda,
-          market: marketPda,
-          marketVault: vaultPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .rpc();
-
-      await program.methods
-        .lockMarket()
-        .accounts({ authority: relayer.publicKey, config: configPda, market: marketPda })
-        .signers([relayer])
-        .rpc();
-
-      await program.methods
-        .resolveMarketOffchain(0)
-        .accounts({ relayer: relayer.publicKey, config: configPda, market: marketPda })
-        .signers([relayer])
-        .rpc();
-    });
-
-    it('confirms immediately after resolve', async () => {
-      await program.methods
-        .confirmMarket()
-        .accounts({ config: configPda, market: marketPda })
-        .rpc();
-
-      const market = await program.account.market.fetch(marketPda);
-      assert.deepEqual(market.status, { resolved: {} }, 'status = Resolved');
-    });
-  });
-
-  describe('confirm_market (wrong status)', () => {
-    let marketPda: PublicKey;
-    let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
-    const marketSeq = new anchor.BN(1);
-
-    before(async () => {
-      marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
-      vaultPda = findMarketVaultPda(marketPda, program.programId);
-
-      await program.methods
-        .initMarket(
-          fixtureId,
-          { varCheck: {} },
-          marketSeq,
-          { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(1),
-        )
-        .accounts({
-          authority: provider.wallet.publicKey,
-          config: configPda,
-          market: marketPda,
-          marketVault: vaultPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .rpc();
-    });
-
-    it('rejects confirmation on Open market', async () => {
-      try {
-        await program.methods
-          .confirmMarket()
-          .accounts({ config: configPda, market: marketPda })
-          .rpc();
-        assert.fail('Expected MarketNotResolved error');
-      } catch (err: any) {
-        assert.ok(err.toString().includes('MarketNotResolved'), `Expected MarketNotResolved, got: ${err}`);
-      }
-    });
-  });
-
-  // ============================================================
   // void_market
   // ============================================================
 
   describe('void_market (from Open)', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -849,13 +798,15 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -876,7 +827,7 @@ describe('Market lifecycle', () => {
   describe('void_market (from Locked)', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -889,13 +840,15 @@ describe('Market lifecycle', () => {
           { penaltyShot: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -918,61 +871,10 @@ describe('Market lifecycle', () => {
     });
   });
 
-  describe('void_market (from ResolvedPending)', () => {
-    let marketPda: PublicKey;
-    let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
-    const marketSeq = new anchor.BN(1);
-
-    before(async () => {
-      marketPda = findMarketPda(fixtureId, MARKET_TYPE.PenaltyShot, marketSeq, program.programId);
-      vaultPda = findMarketVaultPda(marketPda, program.programId);
-
-      await program.methods
-        .initMarket(
-          fixtureId,
-          { penaltyShot: {} },
-          marketSeq,
-          { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(120),
-        )
-        .accounts({
-          authority: provider.wallet.publicKey,
-          config: configPda,
-          market: marketPda,
-          marketVault: vaultPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .rpc();
-
-      await program.methods
-        .lockMarket()
-        .accounts({ authority: relayer.publicKey, config: configPda, market: marketPda })
-        .signers([relayer])
-        .rpc();
-
-      await program.methods
-        .resolveMarketOffchain(0)
-        .accounts({ relayer: relayer.publicKey, config: configPda, market: marketPda })
-        .signers([relayer])
-        .rpc();
-    });
-
-    it('admin can void a ResolvedPending market', async () => {
-      await program.methods
-        .voidMarket()
-        .accounts({ authority: provider.wallet.publicKey, config: configPda, market: marketPda })
-        .rpc();
-
-      const market = await program.account.market.fetch(marketPda);
-      assert.deepEqual(market.status, { voided: {} }, 'status = Voided');
-    });
-  });
-
   describe('void_market (reject terminal states)', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -992,6 +894,8 @@ describe('Market lifecycle', () => {
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -1008,14 +912,10 @@ describe('Market lifecycle', () => {
         .signers([relayer])
         .rpc();
 
-      // Confirm immediately
-      await program.methods
-        .confirmMarket()
-        .accounts({ config: configPda, market: marketPda })
-        .rpc();
     });
 
     it('rejects voiding a Resolved market', async () => {
+      const before = await program.account.market.fetch(marketPda);
       try {
         await program.methods
           .voidMarket()
@@ -1025,13 +925,17 @@ describe('Market lifecycle', () => {
       } catch (err: any) {
         assert.ok(err.toString().includes('MarketNotTerminal'), `Expected MarketNotTerminal, got: ${err}`);
       }
+      const after = await program.account.market.fetch(marketPda);
+      assert.deepEqual(after.status, before.status, 'terminal status is unchanged');
+      assert.deepEqual(after.winner, before.winner, 'winner is preserved');
+      assert.equal(after.resolvedAt.toString(), before.resolvedAt.toString(), 'resolved_at is preserved');
     });
   });
 
   describe('void_market (reject non-admin)', () => {
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
-    const fixtureId = new anchor.BN(Date.now());
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
 
     before(async () => {
@@ -1044,13 +948,15 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -1074,8 +980,8 @@ describe('Market lifecycle', () => {
   // Full lifecycle (happy path)
   // ============================================================
 
-  describe('full lifecycle (init → lock → resolve → confirm)', () => {
-    const fixtureId = new anchor.BN(Date.now());
+  describe('full lifecycle (init → lock → resolve)', () => {
+    const fixtureId = uniqueFixtureId();
     const marketSeq = new anchor.BN(1);
     let marketPda: PublicKey;
     let vaultPda: PublicKey;
@@ -1093,13 +999,15 @@ describe('Market lifecycle', () => {
           { penaltyShot: {} },
           marketSeq,
           { participant: 1, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(1),
+            new anchor.BN(MIN_DURATION),
         )
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
           market: marketPda,
           marketVault: vaultPda,
+          collateralMint: COLLATERAL_MINT,
+          tokenProgram: TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
@@ -1125,17 +1033,8 @@ describe('Market lifecycle', () => {
         .rpc();
 
       market = await program.account.market.fetch(marketPda);
-      assert.deepEqual(market.status, { resolvedPending: {} }, 'after resolve: ResolvedPending');
+      assert.deepEqual(market.status, { resolved: {} }, 'after resolve: Resolved');
       assert.deepEqual(market.winner, { value: 1 }, 'winner = 1');
-
-      // 4. Confirm (immediate)
-      await program.methods
-        .confirmMarket()
-        .accounts({ config: configPda, market: marketPda })
-        .rpc();
-
-      market = await program.account.market.fetch(marketPda);
-      assert.deepEqual(market.status, { resolved: {} }, 'after confirm: Resolved');
     });
   });
 });
