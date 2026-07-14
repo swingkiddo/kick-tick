@@ -36,7 +36,6 @@ pub fn init_config_handler(ctx: Context<InitConfig>) -> Result<()> {
         &TXORACLE_PROGRAM_ID,
     )
     .0;
-    config.finality_delay = 0;
     require!(ctx.accounts.collateral_mint.decimals == USDC_DECIMALS, KickTickError::InvalidCollateralDecimals);
     config.min_liquidity = MIN_MARKET_LIQUIDITY_BASE_UNITS;
     config.collateral_mint = ctx.accounts.collateral_mint.key();

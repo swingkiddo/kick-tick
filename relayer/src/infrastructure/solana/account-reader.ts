@@ -1,11 +1,12 @@
 import { PublicKey } from "@solana/web3.js";
 import type { MarketRecord } from "../../domain/markets";
 import type { OnChainMatch } from "../../domain/matches";
-import { AnchorClientError, PositionLayoutVersionError } from "./errors";
+import { AnchorClientError, ConfigLayoutVersionError, PositionLayoutVersionError } from "./errors";
 import type { SolanaContext } from "./context";
 import type { PdaFactory } from "./pda-factory";
 
 const POSITION_ACCOUNT_LENGTH = 126;
+const CONFIG_ACCOUNT_LENGTH = 242;
 const POSITION_DISCRIMINATOR = Buffer.from([170, 188, 143, 228, 122, 64, 247, 208]);
 
 export interface OnChainPosition {
@@ -35,9 +36,19 @@ export function decodePositionAccount(data: Buffer): OnChainPosition {
   };
 }
 
+export function assertConfigAccountLayout(data: Buffer): void {
+  if (data.length !== CONFIG_ACCOUNT_LENGTH) throw new ConfigLayoutVersionError(data.length);
+}
+
 export class AccountReader {
   constructor(private readonly context: SolanaContext, private readonly pdas: PdaFactory) {}
-  async fetchConfig(): Promise<any> { return (this.context.program.account as any).config.fetch(this.pdas.config()[0]); }
+  async fetchConfig(): Promise<any> {
+    const address = this.pdas.config()[0];
+    const info = await this.context.connection.getAccountInfo(address, "confirmed");
+    if (!info) throw new AnchorClientError(`Config ${address.toBase58()} does not exist`);
+    assertConfigAccountLayout(info.data);
+    return this.context.program.coder.accounts.decode("Config", info.data);
+  }
   async fetchMatch(match: PublicKey): Promise<any> { return (this.context.program.account as any).match.fetch(match); }
   private decodeMatch(publicKey: PublicKey, account: any): OnChainMatch {
     const status = typeof account.status === "string" ? account.status : Object.keys(account.status ?? {})[0] ?? "unknown";

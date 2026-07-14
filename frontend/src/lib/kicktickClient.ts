@@ -53,10 +53,20 @@ export const KICKTICK_CONFIG: KicktickNetworkConfig = {
 
 let idlPromise: Promise<Idl> | undefined;
 
+function assertCurrentConfigIdl(idl: Idl): void {
+  const configType = (idl.types as any[] | undefined)?.find(type => type.name === 'Config');
+  const fields = configType?.type?.fields?.map((field: any) => field.name);
+  if (!fields || fields.includes('finality_delay')) {
+    throw new Error('Incompatible KickTick IDL: Config must use the 242-byte layout without finality_delay.');
+  }
+}
+
 async function loadIdl(): Promise<Idl> {
   idlPromise ??= fetch('/idl/kicktick.json', { cache: 'no-store' }).then(async (response) => {
     if (!response.ok) throw new Error('KickTick IDL is unavailable. Build contracts before the frontend.');
-    return response.json() as Promise<Idl>;
+    const idl = await response.json() as Idl;
+    assertCurrentConfigIdl(idl);
+    return idl;
   });
   return idlPromise;
 }
@@ -219,7 +229,7 @@ export class KicktickClient {
 }
 
 export interface ReadonlyConfig {
-  admin: string; relayer: string; txoracleProgramId: string; minLiquidity: bigint; finalityDelay: bigint;
+  admin: string; relayer: string; txoracleProgramId: string; minLiquidity: bigint; dustRecipient: string;
 }
 export interface ReadonlyMarket {
   address: string; fixtureId: bigint; marketType: number; marketSeq: bigint; status: number; winner?: number;
@@ -268,7 +278,10 @@ export class ReadonlyKicktickClient {
   async config(): Promise<ReadonlyConfig | undefined> {
     const account = await this.connection.getAccountInfo(deriveConfigPda(this.programId));
     if (!account) return undefined;
-    return { admin: key(account.data, 8), relayer: key(account.data, 40), txoracleProgramId: key(account.data, 72), finalityDelay: i64(account.data, 136), minLiquidity: u64(account.data, 144) };
+    if (account.data.length !== 242) {
+      throw new Error(`Incompatible Config account layout: expected 242 bytes without finality_delay, received ${account.data.length}.`);
+    }
+    return { admin: key(account.data, 8), relayer: key(account.data, 40), txoracleProgramId: key(account.data, 72), minLiquidity: u64(account.data, 136), dustRecipient: key(account.data, 210) };
   }
 
   async market(address: string): Promise<ReadonlyMarket | undefined> {

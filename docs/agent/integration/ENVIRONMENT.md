@@ -69,7 +69,6 @@ relayer network configuration.
 |-----------|-------|--------|
 | Min market duration | **15 seconds** | `constants.rs:17` |
 | Max market duration | **300 seconds** (5 min) | `constants.rs:18` |
-| Confirmation delay | **0 seconds** in current `Config` | `Config.finality_delay` (compatibility field) |
 | Lock behavior | **Event-driven**; also allowed after deadline | `market.rs::lock_market_handler` |
 | Default deadline seconds | **120 seconds** | `constants.rs:21` |
 | Min configured liquidity | **0.01 USDC** (10,000 base units) | `constants.rs` |

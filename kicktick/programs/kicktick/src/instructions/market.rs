@@ -9,6 +9,7 @@ use crate::state::*;
 pub struct SetRelayer<'info> {
     pub admin: Signer<'info>,
     #[account(mut, seeds = [SEED_CONFIG], bump = config.bump,
+        constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout,
         constraint = config.admin == admin.key() @ KickTickError::Unauthorized)]
     pub config: Account<'info, Config>,
 }
@@ -19,6 +20,7 @@ pub struct InitMarket<'info> {
     #[account(mut)]
     pub authority: Signer<'info>,
     #[account(seeds = [SEED_CONFIG], bump = config.bump,
+        constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout,
         constraint = config.admin == authority.key() @ KickTickError::Unauthorized)]
     pub config: Account<'info, Config>,
     #[account(init, payer = authority, space = Market::LEN,
@@ -37,7 +39,7 @@ pub struct InitMarket<'info> {
 #[derive(Accounts)]
 pub struct LockMarket<'info> {
     pub authority: Signer<'info>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout)]
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
     pub market: Account<'info, Market>,
@@ -47,6 +49,7 @@ pub struct LockMarket<'info> {
 pub struct ResolveMarketOffchain<'info> {
     pub relayer: Signer<'info>,
     #[account(seeds = [SEED_CONFIG], bump = config.bump,
+        constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout,
         constraint = config.relayer == relayer.key() @ KickTickError::UnauthorizedRelayer)]
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
@@ -57,6 +60,7 @@ pub struct ResolveMarketOffchain<'info> {
 pub struct VoidMarket<'info> {
     pub authority: Signer<'info>,
     #[account(seeds = [SEED_CONFIG], bump = config.bump,
+        constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout,
         constraint = config.admin == authority.key() @ KickTickError::Unauthorized)]
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]

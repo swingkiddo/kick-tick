@@ -20,7 +20,7 @@ pub struct Claim<'info> {
     #[account(mut, seeds = [SEED_MARKET_VAULT, market.key().as_ref()], bump = market.vault_bump,
         token::mint = collateral_mint, token::authority = market, token::token_program = token_program)]
     pub market_vault: Box<Account<'info, TokenAccount>>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump)] pub config: Box<Account<'info, Config>>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout)] pub config: Box<Account<'info, Config>>,
     #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)] pub collateral_mint: Box<Account<'info, Mint>>,
     #[account(address = config.collateral_token_program @ KickTickError::InvalidCollateralTokenProgram)] pub token_program: Program<'info, Token>,
     #[account(mut, seeds = [SEED_POSITION, market.key().as_ref(), user.key().as_ref()], bump = position.bump, constraint = position.owner == user.key() @ KickTickError::Unauthorized, constraint = position.market == market.key() @ KickTickError::InvalidAccountData)]
@@ -30,7 +30,7 @@ pub struct Claim<'info> {
 #[derive(Accounts)]
 pub struct CleanupPosition<'info> {
     pub relayer: Signer<'info>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.relayer == relayer.key() @ KickTickError::UnauthorizedRelayer)]
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout, constraint = config.relayer == relayer.key() @ KickTickError::UnauthorizedRelayer)]
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
     pub market: Account<'info, Market>,
@@ -44,7 +44,7 @@ pub struct CleanupPosition<'info> {
 #[derive(Accounts)]
 pub struct CloseMarketVault<'info> {
     pub authority: Signer<'info>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.admin == authority.key() @ KickTickError::Unauthorized)]
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout, constraint = config.admin == authority.key() @ KickTickError::Unauthorized)]
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
     pub market: Account<'info, Market>,
@@ -64,7 +64,7 @@ pub struct CloseMarketVault<'info> {
 #[derive(Accounts)]
 pub struct SweepTerminalDust<'info> {
     pub authority: Signer<'info>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout)]
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
     pub market: Account<'info, Market>,

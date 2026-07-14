@@ -10,7 +10,7 @@ import { AccountReader } from "../infrastructure/solana/account-reader";
 import { MarketGateway } from "../infrastructure/solana/market-gateway";
 import { FillGateway } from "../infrastructure/solana/fill-gateway";
 
-export { AnchorClientError, PositionLayoutVersionError } from "../infrastructure/solana/errors";
+export { AnchorClientError, ConfigLayoutVersionError, PositionLayoutVersionError } from "../infrastructure/solana/errors";
 export type { SettleProofArgs, Comparison, BinaryExpression } from "../infrastructure/solana/type-mapper";
 export { MarketType } from "../domain/markets";
 export type { MarketOutcome } from "../domain/markets";

@@ -11,3 +11,10 @@ export class PositionLayoutVersionError extends AnchorClientError {
     this.name = "PositionLayoutVersionError";
   }
 }
+
+export class ConfigLayoutVersionError extends AnchorClientError {
+  constructor(actualLength: number) {
+    super(`incompatible Config account layout: expected 242 bytes without finality_delay, received ${actualLength}`);
+    this.name = "ConfigLayoutVersionError";
+  }
+}

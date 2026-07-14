@@ -10,7 +10,7 @@ use crate::state::*;
 pub struct SettleCompleteSet<'info> {
     #[account(mut)]
     pub relayer: Signer<'info>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.relayer == relayer.key() @ KickTickError::UnauthorizedRelayer)]
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout, constraint = config.relayer == relayer.key() @ KickTickError::UnauthorizedRelayer)]
     pub config: Box<Account<'info, Config>>,
     #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
     pub market: Box<Account<'info, Market>>,
@@ -25,7 +25,7 @@ pub struct SettleCompleteSet<'info> {
 pub struct SettleShareTrade<'info> {
     #[account(mut)]
     pub relayer: Signer<'info>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.relayer == relayer.key() @ KickTickError::UnauthorizedRelayer)]
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout, constraint = config.relayer == relayer.key() @ KickTickError::UnauthorizedRelayer)]
     pub config: Box<Account<'info, Config>>,
     #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
     pub market: Box<Account<'info, Market>>,

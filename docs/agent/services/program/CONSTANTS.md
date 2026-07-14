@@ -76,11 +76,11 @@ CLOB order and complete-set instructions accept binary markets only.
 | Minimum trade quantity | 100 shares | `MIN_TRADE_QUANTITY` |
 | Minimum configured liquidity | 10,000 USDC base units | `MIN_MARKET_LIQUIDITY_BASE_UNITS` |
 
-`finality_delay` remains in Config for account compatibility and is initialized
-to zero by the current program. `DEFAULT_LOCK_SECONDS` is also retained for
-compatibility with older round terminology; current markets do not close on a
-fixed pre-deadline lock timer. They lock when the outcome becomes determinable
-or after the deadline.
+`DEFAULT_LOCK_SECONDS` is retained for compatibility with older round
+terminology; current markets do not close on a fixed pre-deadline lock timer.
+They lock when the outcome becomes determinable or after the deadline. The
+fresh-deployment Config omits the obsolete finality delay field and is exactly
+242 bytes.
 
 ## Canonical period model
 

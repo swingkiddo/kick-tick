@@ -12,6 +12,7 @@ pub struct InitMatch<'info> {
     #[account(
         seeds = [SEED_CONFIG],
         bump = config.bump,
+        constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout,
         constraint = config.admin == creator.key() @ KickTickError::Unauthorized,
     )]
     pub config: Account<'info, Config>,

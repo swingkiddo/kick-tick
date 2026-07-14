@@ -28,7 +28,6 @@ Config
 ├── relayer: Pubkey
 ├── txoracle_program_id: Pubkey
 ├── daily_scores_merkle_roots: Pubkey
-├── finality_delay: i64
 ├── min_liquidity: u64
 ├── collateral_mint: Pubkey
 ├── collateral_decimals: u8
@@ -37,8 +36,7 @@ Config
 └── dust_recipient: Pubkey
 ```
 
-`finality_delay` is retained for compatibility with the Config PDA already
-initialized on devnet. The current initialization sets it to `0`. Collateral
+The fresh-deployment Config uses an exact 242-byte layout. Collateral
 configuration is immutable after initialization and is used by every token
 operation and enforced by every user/market vault constraint.
 `daily_scores_merkle_roots` is likewise retained for account-layout

@@ -47,26 +47,21 @@ None of that complexity preserves valuable state in the current devnet/MVP.
 A fresh program ID also gives every PDA a new address because the program ID is
 part of PDA derivation, making accidental cross-layout account use fail closed.
 
-## Layout version policy
-
-`Config.schema_version: u8` is the single deployment-wide layout marker. The
-initial hardened layout uses version `1`.
+## Layout compatibility policy
 
 Position and Market do not repeat the version byte. They are accepted only when:
 
 1. their owner is the configured KickTick program ID;
 2. their Anchor discriminator matches the requested account type;
-3. the loaded Config has the supported `schema_version`;
-4. the account length matches the layout expected by that program/IDL version.
+3. the account length matches the layout expected by that program/IDL version.
 
-The program ID and IDL checksum identify the deployed binary/interface; the
-Config version identifies its serialized account generation. Relayer and
-frontend startup must fail with an explicit incompatible-layout error rather
-than interpreting unknown bytes.
+The program ID, IDL checksum, and exact Config account length identify the
+serialized generation. Relayer and frontend startup must fail with an explicit
+incompatible-layout error rather than interpreting unknown bytes.
 
-Future incompatible layouts increment `schema_version` and, before production,
-receive another program ID. After production state exists, a separate migration
-design is required and this disposable-state policy no longer applies.
+Before production, future incompatible layouts receive another program ID.
+After production state exists, a separate migration design is required and
+this disposable-state policy no longer applies.
 
 ## Target account fields and lengths
 
@@ -74,32 +69,29 @@ All lengths include the 8-byte Anchor account discriminator. Borsh unit enums
 occupy one byte. `Option<u8>` reserves two bytes at maximum serialization size.
 No Rust alignment padding is included in Borsh account serialization.
 
-### Config — 243 bytes
+### Config — 242 bytes
 
 ```text
 Config
-├── schema_version: u8                 1
 ├── admin: Pubkey                     32
 ├── relayer: Pubkey                   32
 ├── txoracle_program_id: Pubkey       32
 ├── daily_scores_merkle_roots: Pubkey 32
-├── treasury: Pubkey                  32
 ├── min_liquidity: u64                 8
 ├── collateral_mint: Pubkey           32
 ├── collateral_decimals: u8            1
 ├── collateral_token_program: Pubkey  32
-└── bump: u8                           1
+├── bump: u8                           1
+└── dust_recipient: Pubkey            32
 ```
 
 ```text
-LEN = 8 + 1 + (7 * 32) + 8 + 1 + 1 = 243
+LEN = 8 + (6 * 32) + 8 + 1 + 1 + 32 = 242
 ```
 
-Changes from the current 218-byte layout:
+Changes from the previous 250-byte layout:
 
-- add `schema_version: u8`;
 - remove the unused `finality_delay: i64`;
-- add `treasury: Pubkey` for terminal dust and future configured receipts;
 - preserve all collateral and oracle configuration fields.
 
 The field order above is canonical. Manual decoders must not retain the old
@@ -185,11 +177,11 @@ These locations must be updated explicitly; copying the IDL is insufficient:
 | Consumer | Required update |
 |---|---|
 | `frontend/src/lib/kicktickClient.ts` | Config offsets and length; Position `active_orders`, `claimed`, and bump offsets; Market status tags. |
-| `frontend/src/admin/AdminConfig.tsx` | Config offsets; remove `finalityDelay`; display schema version and treasury. |
-| `frontend/src/admin/AdminAuthGuard.tsx` | Move the manually read admin offset after `schema_version`, or replace manual decoding with the IDL coder. |
+| `frontend/src/admin/AdminConfig.tsx` | Config offsets; remove `finalityDelay`; display the configured dust recipient. |
+| `frontend/src/admin/AdminAuthGuard.tsx` | Reject incompatible Config account lengths before reading the admin key. |
 | `frontend/src/admin/AdminTrading.tsx` | Remove `RESOLVED_PENDING` from the status-name table and consume `active_orders` where position cleanup is shown. |
 | `frontend/src/lib/clobTypes.ts` | Remove the pending-resolution status from the public client type. |
-| `relayer/src/infrastructure/solana/account-reader.ts` | Remove `resolvedPending` mapping and reject unknown Config schema versions. |
+| `relayer/src/infrastructure/solana/account-reader.ts` | Remove `resolvedPending` mapping and reject incompatible Config account lengths. |
 | `relayer/src/domain/markets.ts` and lifecycle/action modules | Remove `RESOLVED_PENDING`/CONFIRM transitions and recovery work. |
 | `relayer/src/clob/ws-api.ts` | Require the 110-byte market-scoped Order layout and reject stale account lengths explicitly. |
 
@@ -228,10 +220,10 @@ All build/deploy operations use `/scripts` as required by the repository rules.
    must be a hard failure; a stale copied IDL must never be retained silently.
 7. Assert both copied IDL files have the same checksum as the contracts IDL.
 8. Run `./scripts/deploy.sh devnet` and record program ID, deployment slot,
-   Config schema version, network addresses, and IDL checksum in the deployment
+   Config account length, network addresses, and IDL checksum in the deployment
    artifact.
 9. Point relayer and frontend to the new program only when their configured
-   program ID, loaded IDL address, and on-chain Config schema version all match.
+   program ID, loaded IDL address, and on-chain Config account length all match.
 10. Recreate test Config, users, fixtures, markets, orders, and vaults; do not
     copy serialized old accounts.
 11. Complete the devnet smoke and recovery tests before retiring the old route.
@@ -277,9 +269,9 @@ old deployment is only a short diagnostic fallback, not a state migration.
 
 - [ ] Fresh deployment decision is recorded and approved.
 - [ ] Config, Position, and Market target lengths are asserted in Rust tests.
-- [ ] Config schema version is checked by relayer and frontend.
+- [ ] Config account length is checked by relayer and frontend.
 - [ ] Every generated-IDL and manual decoder consumer in this document is updated.
-- [ ] Old program ID, stale IDL, wrong checksum, and wrong schema version each fail closed.
+- [ ] Old program ID, stale IDL, wrong checksum, and wrong Config length each fail closed.
 - [ ] Deployment artifact records the effective IDL checksum and network configuration.
 - [ ] Old and new SQLite/IDL/deployment bundles cannot be mixed.
 - [ ] Retirement leaves no active service routing to the old program.

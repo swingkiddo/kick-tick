@@ -21,7 +21,7 @@ pub struct Split<'info> {
     #[account(init_if_needed, payer = user, space = Position::LEN,
         seeds = [SEED_POSITION, market.key().as_ref(), user.key().as_ref()], bump)]
     pub position: Box<Account<'info, Position>>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout)]
     pub config: Box<Account<'info, Config>>,
     #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)]
     pub collateral_mint: Box<Account<'info, Mint>>,
@@ -49,7 +49,7 @@ pub struct Merge<'info> {
         constraint = position.owner == user.key() @ KickTickError::Unauthorized,
         constraint = position.market == market.key() @ KickTickError::InvalidAccountData)]
     pub position: Box<Account<'info, Position>>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout)]
     pub config: Box<Account<'info, Config>>,
     #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)]
     pub collateral_mint: Box<Account<'info, Mint>>,

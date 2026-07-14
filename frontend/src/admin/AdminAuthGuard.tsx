@@ -19,15 +19,18 @@ export function AdminAuthGuard({ children }: { children: React.ReactNode }) {
   const { publicKey, connected } = useWallet();
   console.log("publicKey", publicKey?.toBase58(), "connected", connected);
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const [error, setError] = useState<string>();
 
   useEffect(() => {
     if (!connected || !publicKey) {
+      setError(undefined);
       setIsAdmin(false);
       return;
     }
 
     async function check() {
       try {
+        setError(undefined);
         const connection = createRpcConnection(RPC_URL, "confirmed");
         const [configPda] = deriveConfigPda(PROGRAM_ID);
         console.log("configPda", configPda.toBase58());
@@ -42,12 +45,16 @@ export function AdminAuthGuard({ children }: { children: React.ReactNode }) {
         }
 
         console.log("accountInfo data length:", accountInfo.data.length);
+        if (accountInfo.data.length !== 242) {
+          throw new Error(`Incompatible Config account layout: expected 242 bytes without finality_delay, received ${accountInfo.data.length}.`);
+        }
         const adminPubkey = new PublicKey(accountInfo.data.slice(8, 40));
         console.log("adminPubkey", adminPubkey.toBase58());
         console.log("publicKey equals admin:", publicKey?.equals(adminPubkey));
         setIsAdmin(publicKey !== null && publicKey.equals(adminPubkey));
       } catch (err) {
         console.error("check() error:", err);
+        setError(err instanceof Error ? err.message : String(err));
         setIsAdmin(false);
       }
     }
@@ -61,6 +68,10 @@ export function AdminAuthGuard({ children }: { children: React.ReactNode }) {
         <div className="text-gray-400">Checking admin access...</div>
       </div>
     );
+  }
+
+  if (error) {
+    return <div className="text-red-400">{error}</div>;
   }
 
   if (!isAdmin) {

@@ -35,8 +35,8 @@ async function main() {
   console.log(`admin:                        ${dec.admin}`);
   console.log(`txoracle_program_id:          ${dec.txoracle_program_id}`);
   console.log(`daily_scores_merkle_roots:    ${dec.daily_scores_merkle_roots}`);
-  console.log(`finality_delay:               ${bn(dec.finality_delay)} sec`);
   console.log(`min_liquidity:                ${bn(dec.min_liquidity)}`);
+  console.log(`dust_recipient:               ${dec.dust_recipient}`);
   console.log(`bump:                         ${dec.bump}`);
   console.log();
 }

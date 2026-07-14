@@ -11,7 +11,7 @@ pub struct InitUser<'info> {
     #[account(init_if_needed, payer = user, seeds = [SEED_USER_VAULT, user.key().as_ref()], bump,
         token::mint = collateral_mint, token::authority = user_account, token::token_program = token_program)]
     pub user_vault: Account<'info, TokenAccount>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout)] pub config: Account<'info, Config>,
     #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)] pub collateral_mint: Account<'info, Mint>,
     #[account(address = config.collateral_token_program @ KickTickError::InvalidCollateralTokenProgram)] pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
@@ -27,7 +27,7 @@ pub struct Deposit<'info> {
     pub user_vault: Account<'info, TokenAccount>,
     #[account(mut, token::mint = collateral_mint, token::authority = user, token::token_program = token_program)]
     pub user_source: Account<'info, TokenAccount>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout)] pub config: Account<'info, Config>,
     #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)] pub collateral_mint: Account<'info, Mint>,
     #[account(address = config.collateral_token_program @ KickTickError::InvalidCollateralTokenProgram)] pub token_program: Program<'info, Token>,
 }
@@ -42,7 +42,7 @@ pub struct Withdraw<'info> {
     pub user_vault: Account<'info, TokenAccount>,
     #[account(mut, token::mint = collateral_mint, token::authority = user, token::token_program = token_program)]
     pub user_destination: Account<'info, TokenAccount>,
-    #[account(seeds = [SEED_CONFIG], bump = config.bump)] pub config: Account<'info, Config>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout)] pub config: Account<'info, Config>,
     #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)] pub collateral_mint: Account<'info, Mint>,
     #[account(address = config.collateral_token_program @ KickTickError::InvalidCollateralTokenProgram)] pub token_program: Program<'info, Token>,
 }

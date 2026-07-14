@@ -9,6 +9,8 @@ pub enum KickTickError {
     ConfigAlreadyInitialized,
     #[msg("Config not initialized")]
     ConfigNotInitialized,
+    #[msg("Incompatible Config account layout")]
+    IncompatibleConfigLayout,
 
     // Match
     #[msg("Match already exists")]

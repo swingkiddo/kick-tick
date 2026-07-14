@@ -4,12 +4,20 @@ import { ClobRecovery } from "../src/clob/recovery";
 import { MatchingEngine } from "../src/clob/matching-engine";
 import { ClobStore } from "../src/clob/store";
 import type { StoredOrder } from "../src/clob/types";
-import { decodePositionAccount } from "../src/infrastructure/solana/account-reader";
-import { PositionLayoutVersionError } from "../src/infrastructure/solana/errors";
+import { assertConfigAccountLayout, decodePositionAccount } from "../src/infrastructure/solana/account-reader";
+import { ConfigLayoutVersionError, PositionLayoutVersionError } from "../src/infrastructure/solana/errors";
 
 const POSITION_DISCRIMINATOR = Buffer.from([170, 188, 143, 228, 122, 64, 247, 208]);
 
 describe("Position layout and active-order reconciliation", () => {
+  it("accepts only the fresh 242-byte Config layout", () => {
+    expect(() => assertConfigAccountLayout(Buffer.alloc(242))).not.to.throw();
+    expect(() => assertConfigAccountLayout(Buffer.alloc(250))).to.throw(
+      ConfigLayoutVersionError,
+      "expected 242 bytes without finality_delay",
+    );
+  });
+
   it("decodes the 126-byte Position layout including active_orders", () => {
     const owner = PublicKey.unique();
     const market = PublicKey.unique();

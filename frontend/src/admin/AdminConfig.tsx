@@ -15,13 +15,14 @@ interface ConfigData {
   relayer: string;
   txoracleProgramId: string;
   dailyScoresMerkleRoots: string;
-  finalityDelay: bigint;
   minLiquidity: bigint;
+  dustRecipient: string;
 }
 
 export default function AdminConfig() {
   const [config, setConfig] = useState<ConfigData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
 
   useEffect(() => {
     let cancelled = false;
@@ -33,19 +34,25 @@ export default function AdminConfig() {
         if (!cancelled) {
           if (acc) {
             const data = acc.data;
+            if (data.length !== 242) {
+              throw new Error(`Incompatible Config account layout: expected 242 bytes without finality_delay, received ${data.length}.`);
+            }
             const admin = new PublicKey(data.slice(8, 40)).toBase58();
             const relayer = new PublicKey(data.slice(40, 72)).toBase58();
             const txoracleProgramId = new PublicKey(data.slice(72, 104)).toBase58();
             const dailyScoresMerkleRoots = new PublicKey(data.slice(104, 136)).toBase58();
-            const finalityDelay = data.readBigInt64LE(136);
-            const minLiquidity = data.readBigUInt64LE(144);
-            setConfig({ admin, relayer, txoracleProgramId, dailyScoresMerkleRoots, finalityDelay, minLiquidity });
+            const minLiquidity = data.readBigUInt64LE(136);
+            const dustRecipient = new PublicKey(data.slice(210, 242)).toBase58();
+            setConfig({ admin, relayer, txoracleProgramId, dailyScoresMerkleRoots, minLiquidity, dustRecipient });
           }
           setLoading(false);
         }
       } catch (err) {
         console.error('Failed to fetch config:', err);
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+          setLoading(false);
+        }
       }
     }
     fetchConfig();
@@ -53,6 +60,7 @@ export default function AdminConfig() {
   }, []);
 
   if (loading) return <div className="text-gray-400">Loading config...</div>;
+  if (error) return <div className="text-red-400">{error}</div>;
   if (!config) return <div className="text-red-400">Config PDA not found. Run init_config first.</div>;
 
   return (
@@ -77,12 +85,12 @@ export default function AdminConfig() {
             <dd className="font-mono text-sm text-teal">{config.dailyScoresMerkleRoots}</dd>
           </div>
           <div>
-            <dt className="text-xs text-gray-400 mb-1">Finality Delay</dt>
-            <dd className="font-mono text-sm">{config.finalityDelay.toString()} seconds</dd>
-          </div>
-          <div>
             <dt className="text-xs text-gray-400 mb-1">Min Liquidity</dt>
             <dd className="font-mono text-sm">{Number(config.minLiquidity) / 1e9} SOL</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-gray-400 mb-1">Dust Recipient</dt>
+            <dd className="font-mono text-sm text-teal">{config.dustRecipient}</dd>
           </div>
         </dl>
       </div>
