@@ -152,10 +152,42 @@ interface SettleProofArgs {
 
 Use the one complete market matrix in `../program/PREDICATES.md`. Ordinary
 markets use both participant cumulative `Total` leaves with keys `1` through
-`8`; `PenaltyShootoutShot` uses PE `6001`/`6002`. The API-returned
-`ScoreStat { key, value, period }` is forwarded unchanged and then checked
-against that model. A match phase must not rewrite a cumulative market's key or
-period.
+`8`; `PenaltyShootoutShot` uses PE `6001`/`6002`. The key prefix selects the
+stat scope. The API-returned `ScoreStat { key, value, period }` is forwarded
+unchanged; a match phase must not rewrite any authenticated field.
+
+### Exact-sequence verification
+
+`tests/fixtures/txline-exact-sequence.json` preserves real API responses for
+fixture `18218149`, correlated with lines 153-154 of
+`sse-2026-07-10T20-35-48-876Z.log`. Sequence 966 has cumulative participant
+goals `1:1`, while confirmed sequence 967 has `2:1`. The fixture contains two
+identical responses for sequence 966 and one for 967.
+
+`txline-exact-sequence.test.ts` independently applies the TxOracle
+SHA-256/Borsh encoding and verifies both participant paths through the same
+`eventStatRoot`, fixture summary, and computed daily root for each response.
+The default suite uses saved payloads. Set `TXLINE_LIVE_TEST=true` with
+`TXLINE_API_TOKEN` to repeat both N requests and the N+1 request against the
+TxLINE devnet endpoint.
+
+The legacy `stat-validation` proof does **not** cryptographically bind the
+requested sequence. `ScoreStat` authenticates only `key`, `value`, and
+`period`; `ScoresBatchSummary` authenticates the fixture id, update count,
+timestamp range, and event subtree root. The `seq` value exists only in the
+HTTP query and is absent from the Borsh-serialized leaves and summary. Merkle
+validation therefore proves that the returned state belongs to the fixture
+batch, but cannot prove that the configured relayer requested or received a
+particular sequence. Persisting and reusing the exact settlement sequence is a
+configured-relayer trust boundary, not a `NextGoalSide` arithmetic guarantee.
+
+The capture also disproves the previous assumption that `ScoreStat.period`
+equals the stat-key prefix. Total keys `1`/`2` at these H2 records return
+`period = 4`, and the final record returns `period = 100`; these values match
+the score record status. The current relayer/program model expects `0` for
+Total and would reject this otherwise valid real proof. That compatibility bug
+must be fixed separately before claiming end-to-end oracle settlement works;
+it does not change the exact-sequence or trust-boundary result above.
 
 ---
 

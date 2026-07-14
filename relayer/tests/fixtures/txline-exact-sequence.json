@@ -1,0 +1,360 @@
+{
+  "provenance": {
+    "sourceSse": "sse-2026-07-10T20-35-48-876Z.log",
+    "fixtureId": 18218149,
+    "sequenceN": 966,
+    "sequenceNPlusOne": 967,
+    "capturedAt": "2026-07-14",
+    "endpoint": "/api/scores/stat-validation",
+    "statKeys": [
+      1,
+      2
+    ],
+    "note": "Score records come from captured TxLINE SSE lines 153-154. Validation responses were fetched twice for N and once for N+1; proof hashes are hex-normalized from API byte arrays."
+  },
+  "scoreRecords": [
+    {
+      "sequence": 966,
+      "timestamp": 1783716577032,
+      "action": "goal",
+      "confirmed": false,
+      "stats": {
+        "1": 1,
+        "2": 1
+      }
+    },
+    {
+      "sequence": 967,
+      "timestamp": 1783716669187,
+      "action": "goal",
+      "confirmed": true,
+      "stats": {
+        "1": 2,
+        "2": 1
+      }
+    }
+  ],
+  "validations": [
+    {
+      "requestSequence": 966,
+      "response": {
+        "ts": 1783716577032,
+        "statToProve": {
+          "key": 1,
+          "value": 1,
+          "period": 4
+        },
+        "statToProve2": {
+          "key": 2,
+          "value": 1,
+          "period": 4
+        },
+        "eventStatRoot": "fb27374d434414601d8396f8e4cfaba2294b8c70f62eb1e4fac28b175aaba057",
+        "summary": {
+          "fixtureId": 18218149,
+          "updateStats": {
+            "updateCount": 47,
+            "minTimestamp": 1783716303616,
+            "maxTimestamp": 1783716577032
+          },
+          "eventStatsSubTreeRoot": "275a57ec4f477a4ed1d1cf7658544a0ad450afe7aaf8b100b679df39e43c3e05"
+        },
+        "statProof": [
+          {
+            "hash": "1c44884cf68478613962f6d577a99b33a15df781948f0c78b8e7c859cc87126b",
+            "isRightSibling": true
+          },
+          {
+            "hash": "0dc6a261e2802979102faff1c3575c93d2df7fbb2d75b884bbfe22c83418c7c2",
+            "isRightSibling": true
+          },
+          {
+            "hash": "7547063615c814986f5f2359152ea88f3413391e3ad83781953a4e9c08293420",
+            "isRightSibling": true
+          },
+          {
+            "hash": "5fb3bbc459943f47209250af45ebd9981ca06647ed8ccb72f14e4fdcc3755716",
+            "isRightSibling": true
+          },
+          {
+            "hash": "52c80857248d8e296e152ec7f5e3ab6eecc1634e27bbe6b65e2f7ef26cc168f2",
+            "isRightSibling": true
+          }
+        ],
+        "statProof2": [
+          {
+            "hash": "a17981e267e92a06f32c9d6f40d25d2563903dc3470cc358cb0c2c1a0099ccfa",
+            "isRightSibling": false
+          },
+          {
+            "hash": "0dc6a261e2802979102faff1c3575c93d2df7fbb2d75b884bbfe22c83418c7c2",
+            "isRightSibling": true
+          },
+          {
+            "hash": "7547063615c814986f5f2359152ea88f3413391e3ad83781953a4e9c08293420",
+            "isRightSibling": true
+          },
+          {
+            "hash": "5fb3bbc459943f47209250af45ebd9981ca06647ed8ccb72f14e4fdcc3755716",
+            "isRightSibling": true
+          },
+          {
+            "hash": "52c80857248d8e296e152ec7f5e3ab6eecc1634e27bbe6b65e2f7ef26cc168f2",
+            "isRightSibling": true
+          }
+        ],
+        "subTreeProof": [
+          {
+            "hash": "a0c49d7a951848b6edc5eb659da32fb1fc8b0811172de0a87d9150b01531903e",
+            "isRightSibling": false
+          },
+          {
+            "hash": "2f2e586995b86dd601a69c7d78e1c30d8bf2600d563f2a4dee1aa0630ab61a08",
+            "isRightSibling": true
+          },
+          {
+            "hash": "e855b4f1cfde93a98a76077ae33db85deac5841aaab7553b1f7da39af38afd77",
+            "isRightSibling": false
+          },
+          {
+            "hash": "f7d5b12c071a7331ece473e98b3a6c07a655a06444ee086c96768d3814fae9de",
+            "isRightSibling": false
+          },
+          {
+            "hash": "8f5c9951585256dfd66cb60a7922d6f1c4406f7ddaf05c0004f98f0282aeb3ab",
+            "isRightSibling": false
+          },
+          {
+            "hash": "260c638fbf78648056127eb5db99870acd9523c5b57edfc43f577d5a50199636",
+            "isRightSibling": true
+          },
+          {
+            "hash": "4eb1aa84ba7aabaff951ca2ef0f366ebdfa2636c1e816b1369e0f31205336764",
+            "isRightSibling": false
+          }
+        ],
+        "mainTreeProof": [
+          {
+            "hash": "86451aa976734279e3372a76e9bfaf2f461b05bb90b7dcb176b34a77fa73e00f",
+            "isRightSibling": false
+          }
+        ]
+      },
+      "payloadDigest": "4ed9f6255bb1f3827b04f513df54c6a16ae30850975df84566d350e25cc1b2c2"
+    },
+    {
+      "requestSequence": 966,
+      "response": {
+        "ts": 1783716577032,
+        "statToProve": {
+          "key": 1,
+          "value": 1,
+          "period": 4
+        },
+        "statToProve2": {
+          "key": 2,
+          "value": 1,
+          "period": 4
+        },
+        "eventStatRoot": "fb27374d434414601d8396f8e4cfaba2294b8c70f62eb1e4fac28b175aaba057",
+        "summary": {
+          "fixtureId": 18218149,
+          "updateStats": {
+            "updateCount": 47,
+            "minTimestamp": 1783716303616,
+            "maxTimestamp": 1783716577032
+          },
+          "eventStatsSubTreeRoot": "275a57ec4f477a4ed1d1cf7658544a0ad450afe7aaf8b100b679df39e43c3e05"
+        },
+        "statProof": [
+          {
+            "hash": "1c44884cf68478613962f6d577a99b33a15df781948f0c78b8e7c859cc87126b",
+            "isRightSibling": true
+          },
+          {
+            "hash": "0dc6a261e2802979102faff1c3575c93d2df7fbb2d75b884bbfe22c83418c7c2",
+            "isRightSibling": true
+          },
+          {
+            "hash": "7547063615c814986f5f2359152ea88f3413391e3ad83781953a4e9c08293420",
+            "isRightSibling": true
+          },
+          {
+            "hash": "5fb3bbc459943f47209250af45ebd9981ca06647ed8ccb72f14e4fdcc3755716",
+            "isRightSibling": true
+          },
+          {
+            "hash": "52c80857248d8e296e152ec7f5e3ab6eecc1634e27bbe6b65e2f7ef26cc168f2",
+            "isRightSibling": true
+          }
+        ],
+        "statProof2": [
+          {
+            "hash": "a17981e267e92a06f32c9d6f40d25d2563903dc3470cc358cb0c2c1a0099ccfa",
+            "isRightSibling": false
+          },
+          {
+            "hash": "0dc6a261e2802979102faff1c3575c93d2df7fbb2d75b884bbfe22c83418c7c2",
+            "isRightSibling": true
+          },
+          {
+            "hash": "7547063615c814986f5f2359152ea88f3413391e3ad83781953a4e9c08293420",
+            "isRightSibling": true
+          },
+          {
+            "hash": "5fb3bbc459943f47209250af45ebd9981ca06647ed8ccb72f14e4fdcc3755716",
+            "isRightSibling": true
+          },
+          {
+            "hash": "52c80857248d8e296e152ec7f5e3ab6eecc1634e27bbe6b65e2f7ef26cc168f2",
+            "isRightSibling": true
+          }
+        ],
+        "subTreeProof": [
+          {
+            "hash": "a0c49d7a951848b6edc5eb659da32fb1fc8b0811172de0a87d9150b01531903e",
+            "isRightSibling": false
+          },
+          {
+            "hash": "2f2e586995b86dd601a69c7d78e1c30d8bf2600d563f2a4dee1aa0630ab61a08",
+            "isRightSibling": true
+          },
+          {
+            "hash": "e855b4f1cfde93a98a76077ae33db85deac5841aaab7553b1f7da39af38afd77",
+            "isRightSibling": false
+          },
+          {
+            "hash": "f7d5b12c071a7331ece473e98b3a6c07a655a06444ee086c96768d3814fae9de",
+            "isRightSibling": false
+          },
+          {
+            "hash": "8f5c9951585256dfd66cb60a7922d6f1c4406f7ddaf05c0004f98f0282aeb3ab",
+            "isRightSibling": false
+          },
+          {
+            "hash": "260c638fbf78648056127eb5db99870acd9523c5b57edfc43f577d5a50199636",
+            "isRightSibling": true
+          },
+          {
+            "hash": "4eb1aa84ba7aabaff951ca2ef0f366ebdfa2636c1e816b1369e0f31205336764",
+            "isRightSibling": false
+          }
+        ],
+        "mainTreeProof": [
+          {
+            "hash": "86451aa976734279e3372a76e9bfaf2f461b05bb90b7dcb176b34a77fa73e00f",
+            "isRightSibling": false
+          }
+        ]
+      },
+      "payloadDigest": "4ed9f6255bb1f3827b04f513df54c6a16ae30850975df84566d350e25cc1b2c2"
+    },
+    {
+      "requestSequence": 967,
+      "response": {
+        "ts": 1783716669187,
+        "statToProve": {
+          "key": 1,
+          "value": 2,
+          "period": 4
+        },
+        "statToProve2": {
+          "key": 2,
+          "value": 1,
+          "period": 4
+        },
+        "eventStatRoot": "dba5944b5d4ee8a143f6ebde442ee6268ce0de94c3d4d8b3ed876c927115e645",
+        "summary": {
+          "fixtureId": 18218149,
+          "updateStats": {
+            "updateCount": 54,
+            "minTimestamp": 1783716669187,
+            "maxTimestamp": 1783716880781
+          },
+          "eventStatsSubTreeRoot": "b8a77caafa1b0dfd3f53896a45bd2dddc6f14720346cfbad2332f0867812ff9c"
+        },
+        "statProof": [
+          {
+            "hash": "1c44884cf68478613962f6d577a99b33a15df781948f0c78b8e7c859cc87126b",
+            "isRightSibling": true
+          },
+          {
+            "hash": "0dc6a261e2802979102faff1c3575c93d2df7fbb2d75b884bbfe22c83418c7c2",
+            "isRightSibling": true
+          },
+          {
+            "hash": "7547063615c814986f5f2359152ea88f3413391e3ad83781953a4e9c08293420",
+            "isRightSibling": true
+          },
+          {
+            "hash": "519c7960cb9bc395118f6f2f731e9d86c59cf8e9d492fefea41bd6b72613fa70",
+            "isRightSibling": true
+          },
+          {
+            "hash": "fd437c576c356190dc42fc0655da096802ac6c328fb29b9cbe1cfc674e8b8804",
+            "isRightSibling": true
+          }
+        ],
+        "statProof2": [
+          {
+            "hash": "b6599d21ce74f24fa42d57991d6b0d0c5770322c90af734eeb36a37f74090137",
+            "isRightSibling": false
+          },
+          {
+            "hash": "0dc6a261e2802979102faff1c3575c93d2df7fbb2d75b884bbfe22c83418c7c2",
+            "isRightSibling": true
+          },
+          {
+            "hash": "7547063615c814986f5f2359152ea88f3413391e3ad83781953a4e9c08293420",
+            "isRightSibling": true
+          },
+          {
+            "hash": "519c7960cb9bc395118f6f2f731e9d86c59cf8e9d492fefea41bd6b72613fa70",
+            "isRightSibling": true
+          },
+          {
+            "hash": "fd437c576c356190dc42fc0655da096802ac6c328fb29b9cbe1cfc674e8b8804",
+            "isRightSibling": true
+          }
+        ],
+        "subTreeProof": [
+          {
+            "hash": "49cce64b9fb079cf5798cc008485800a5ad5c526f32b223e090d2e8e84a8edbf",
+            "isRightSibling": false
+          },
+          {
+            "hash": "f578be9d6ab5eec00bdae6887384c1f19f2966ab56db57c59ec3631eaed1bf68",
+            "isRightSibling": true
+          },
+          {
+            "hash": "cd301e7b8970f83bf621697a61c4d236bb6f647a0f606ef31acbf31ab234c4d2",
+            "isRightSibling": false
+          },
+          {
+            "hash": "5ec68c6c5c9dae0d87fa499545af385868a287c3232463d8020e09f9bda0f800",
+            "isRightSibling": true
+          },
+          {
+            "hash": "b188c91b3cdf860e9afdb5dcd460331539fc781c7cbcce35225426913c142698",
+            "isRightSibling": true
+          },
+          {
+            "hash": "24c101846429610c9551ef8168204c38e4b3493ad2b4509cfa13a54decfed1c6",
+            "isRightSibling": false
+          },
+          {
+            "hash": "72dbeb9cf71d2c221789afb0442ade67f4ea825f8929b5a66c1d6018d7411b30",
+            "isRightSibling": false
+          }
+        ],
+        "mainTreeProof": [
+          {
+            "hash": "06ce41594aa1f49f1e5edb6cc63122cee3f49cac3766bb16e6300caea3222c4e",
+            "isRightSibling": false
+          }
+        ]
+      },
+      "payloadDigest": "0448c4817e03b6552ccc1c88bb17220b8599c7fbd9c749ab5aa5b912ef620610"
+    }
+  ]
+}
