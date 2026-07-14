@@ -28,11 +28,11 @@ describe("ClobStore durable relayer state", () => {
     });
     store.insertMarketAction({
       id: "resolve-42-1", fixture_id: "42", market: "market-42", action_type: "RESOLVE_ONCHAIN",
-      payload_json: JSON.stringify({ settlementSeq: 101 }), status: "PENDING",
+      settlement_sequence: 101, payload_json: JSON.stringify({ settlementSeq: 101 }), status: "PENDING",
     });
 
     store.markMarketActionRunning("resolve-42-1");
-    expect(store.getMarketAction("resolve-42-1")).to.include({ status: "RUNNING", attempts: 1 });
+    expect(store.getMarketAction("resolve-42-1")).to.include({ status: "RUNNING", attempts: 1, settlement_sequence: 101 });
 
     store.updateMarketAction("resolve-42-1", "FAILED", "proof unavailable");
     expect(store.getMarketAction("resolve-42-1")).to.include({ status: "FAILED", error: "proof unavailable" });

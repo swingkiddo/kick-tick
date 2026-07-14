@@ -17,6 +17,15 @@ export class ParticipantProofBlockedError extends Error {
   }
 }
 
+/** No exact proof-capable sequence was observed at the market boundary. */
+export class ProofSequenceUnavailableError extends Error {
+  readonly name = "ProofSequenceUnavailableError";
+}
+
 export function isParticipantProofBlockedError(error: unknown): error is ParticipantProofBlockedError {
   return error instanceof ParticipantProofBlockedError;
+}
+
+export function isProofSequenceUnavailableError(error: unknown): error is ProofSequenceUnavailableError {
+  return error instanceof ProofSequenceUnavailableError;
 }

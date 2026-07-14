@@ -130,7 +130,10 @@ export async function runRelayer(): Promise<void> {
     fillSettlement,
     crank,
     config.kicktickProgramId,
-    { onMarketChanged: (market) => clobWsApi.publishMarket(market) },
+    {
+      onMarketChanged: (market) => clobWsApi.publishMarket(market),
+      marketStateReader: anchorClient,
+    },
   );
   if (!clobOnlyMode) {
     try {

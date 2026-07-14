@@ -6,8 +6,10 @@ import { MarketType } from "../domain/markets";
 import { TriggerAction } from "../market/triggers";
 import {
   ParticipantProofBlockedError,
+  ProofSequenceUnavailableError,
   type ParticipantProofBlockReason,
   isParticipantProofBlockedError,
+  isProofSequenceUnavailableError,
 } from "./errors";
 
 export interface CrankStatus {
@@ -291,6 +293,11 @@ export class Crank extends EventEmitter {
     this.emitStatus(fixtureId, marketSeq, "settle_onchain", "pending");
 
     try {
+      if (action.settlementSeq === null) {
+        throw new ProofSequenceUnavailableError(
+          `no proof-ready boundary sequence was observed for fixture=${fixtureId} market=${marketSeq}`,
+        );
+      }
       const keys = this.proofGatherer.getStatKeysForMarket(action.marketType);
       if (keys.length === 0) throw new Error(`market type ${action.marketType} has no on-chain proof mapping`);
 
@@ -402,7 +409,9 @@ export class Crank extends EventEmitter {
         fixtureId,
         marketSeq,
         "settle_onchain",
-        isParticipantProofBlockedError(err) ? "blocked" : "failed",
+        isParticipantProofBlockedError(err) || isProofSequenceUnavailableError(err) || err instanceof ProofNotReadyError
+          ? "blocked"
+          : "failed",
         undefined,
         msg,
       );

@@ -52,6 +52,7 @@ function asMarketAction(row: Row): MarketActionRecord {
   return {
     id: String(row.id), fixture_id: String(row.fixture_id), market: String(row.market),
     action_type: String(row.action_type) as MarketActionRecord["action_type"],
+    settlement_sequence: row.settlement_sequence === null ? undefined : number(row.settlement_sequence),
     payload_json: String(row.payload_json), status: String(row.status) as MarketActionStatus,
     attempts: number(row.attempts), error: row.error ? String(row.error) : undefined,
     created_at: number(row.created_at), updated_at: number(row.updated_at),
@@ -156,9 +157,10 @@ export class ClobStore {
 
   insertMarketAction(action: Omit<MarketActionRecord, "attempts" | "created_at" | "updated_at" | "error"> & { attempts?: number; error?: string }): void {
     const now = Date.now();
-    this.db.prepare(`INSERT INTO market_actions(id,fixture_id,market,action_type,payload_json,status,attempts,error,created_at,updated_at)
-      VALUES (@id,@fixture_id,@market,@action_type,@payload_json,@status,@attempts,@error,@now,@now)`).run({
-      ...action, attempts: action.attempts ?? 0, error: action.error ?? null, now,
+    this.db.prepare(`INSERT INTO market_actions(id,fixture_id,market,action_type,settlement_sequence,payload_json,status,attempts,error,created_at,updated_at)
+      VALUES (@id,@fixture_id,@market,@action_type,@settlement_sequence,@payload_json,@status,@attempts,@error,@now,@now)`).run({
+      ...action, settlement_sequence: action.settlement_sequence ?? null,
+      attempts: action.attempts ?? 0, error: action.error ?? null, now,
     });
   }
 

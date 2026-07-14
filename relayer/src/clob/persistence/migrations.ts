@@ -197,4 +197,16 @@ export const MIGRATIONS: readonly Migration[] = [
       SET id='MARKET_TERMINAL:' || order_pda, action_type='MARKET_TERMINAL'
       WHERE action_type='CANCEL_AFTER_LOCK';`,
   },
+  {
+    version: 9,
+    name: "durable_settlement_sequence",
+    sql: `
+      ALTER TABLE market_actions ADD COLUMN settlement_sequence INTEGER
+        CHECK (settlement_sequence IS NULL OR settlement_sequence > 0);
+      UPDATE market_actions
+      SET settlement_sequence = CAST(json_extract(payload_json, '$.settlementSeq') AS INTEGER)
+      WHERE action_type = 'RESOLVE_ONCHAIN'
+        AND json_type(payload_json, '$.settlementSeq') = 'integer'
+        AND CAST(json_extract(payload_json, '$.settlementSeq') AS INTEGER) > 0;`,
+  },
 ];

@@ -34,6 +34,8 @@ export interface MarketTracker {
   expiresAt: number;
   settledAt?: number;
   triggerEvent?: SoccerEvent;
+  /** Latest proof-capable score sequence observed no later than this market's deadline. */
+  proofBoundarySeq?: number;
 }
 
 export type { MarketOpenParams } from "../domain/markets";
@@ -163,6 +165,7 @@ export class MarketTrigger extends EventEmitter {
     const f = this.getOrCreateFixture(fixtureId);
     f.matchPda = currentMatchState.matchPda.toBase58();
 
+    this.recordProofBoundaries(f, event);
     this.lastSeenSeq.set(fixtureId, event.metadata.txLineSequence);
 
     const actions: TriggerAction[] = [];
@@ -232,7 +235,7 @@ export class MarketTrigger extends EventEmitter {
       market.status = "settling";
       market.settledAt = now;
 
-      const seq = this.lastSeenSeq.get(fixtureId) ?? 0;
+      const seq = market.proofBoundarySeq ?? null;
 
       switch (market.marketType) {
         case MarketType.NextGoalSide:
@@ -316,6 +319,17 @@ export class MarketTrigger extends EventEmitter {
       this.fixtures.set(fixtureId, f);
     }
     return f;
+  }
+
+  private recordProofBoundaries(fixture: FixtureState, event: SoccerEvent): void {
+    const { txLineSequence, occurredAt } = event.metadata;
+    if (txLineSequence <= 0) return;
+    for (const market of fixture.markets.values()) {
+      if (market.status !== "open" || occurredAt > market.expiresAt) continue;
+      if (market.proofBoundarySeq === undefined || txLineSequence > market.proofBoundarySeq) {
+        market.proofBoundarySeq = txLineSequence;
+      }
+    }
   }
 
   private findOpenMarket(f: FixtureState, marketType: MarketType): MarketTracker | undefined {
@@ -596,18 +610,18 @@ export class MarketTrigger extends EventEmitter {
         break;
 
       case StatusId.FinishedAfterPenaltyShootout:
-        this.cleanupPenaltyShootout(fixtureId, actions);
-        this.matchEndCleanup(fixtureId, actions);
+        this.cleanupPenaltyShootout(fixtureId, actions, event.metadata.txLineSequence);
+        this.matchEndCleanup(fixtureId, actions, event.metadata.txLineSequence);
         break;
 
       case StatusId.FullTime:
       case StatusId.FinishedAfterExtraTime:
-        this.matchEndCleanup(fixtureId, actions);
+        this.matchEndCleanup(fixtureId, actions, event.metadata.txLineSequence);
         break;
     }
   }
 
-  private matchEndCleanup(fixtureId: number, actions: TriggerAction[]): void {
+  private matchEndCleanup(fixtureId: number, actions: TriggerAction[], terminalSequence: number): void {
     const f = this.fixtures.get(fixtureId);
     if (!f) return;
 
@@ -622,8 +636,6 @@ export class MarketTrigger extends EventEmitter {
       MarketType.PenaltyShootoutShot,
     ]);
 
-    const seq = this.lastSeenSeq.get(fixtureId) ?? 0;
-
     for (const [, market] of f.markets) {
       if (market.status !== "open") continue;
       market.status = "settling";
@@ -636,7 +648,7 @@ export class MarketTrigger extends EventEmitter {
           matchPda: f.matchPda,
           marketSeq: market.marketSeq,
           marketType: market.marketType,
-          settlementSeq: seq,
+          settlementSeq: terminalSequence > 0 ? terminalSequence : null,
         });
       } else {
         actions.push({
@@ -651,7 +663,7 @@ export class MarketTrigger extends EventEmitter {
     }
   }
 
-  private cleanupPenaltyShootout(fixtureId: number, actions: TriggerAction[]): void {
+  private cleanupPenaltyShootout(fixtureId: number, actions: TriggerAction[], terminalSequence: number): void {
     const f = this.fixtures.get(fixtureId);
     if (!f) return;
 
@@ -659,14 +671,13 @@ export class MarketTrigger extends EventEmitter {
     if (soMarket) {
       soMarket.status = "settling";
       soMarket.settledAt = Date.now();
-      const seq = this.lastSeenSeq.get(fixtureId) ?? 0;
       actions.push({
         type: "resolve_market_onchain",
         fixtureId,
         matchPda: f.matchPda,
         marketSeq: soMarket.marketSeq,
         marketType: MarketType.PenaltyShootoutShot,
-        settlementSeq: seq,
+        settlementSeq: terminalSequence > 0 ? terminalSequence : null,
       });
     }
 

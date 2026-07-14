@@ -2,10 +2,12 @@ import { PublicKey } from "@solana/web3.js";
 import { ClobLifecycle } from "../clob/lifecycle";
 import { ClobStore } from "../clob/store";
 import type { MarketRecord } from "../domain/markets";
+import type { MarketActionRecord } from "../clob/types";
 import { FillSettlementQueue } from "../clob/settlement";
 import { AnchorClient } from "../clients/anchor-client";
 import { TriggerAction } from "./triggers";
-import { isParticipantProofBlockedError } from "../settlement/errors";
+import { ProofNotReadyError } from "../settlement/proof-gatherer";
+import { isParticipantProofBlockedError, isProofSequenceUnavailableError } from "../settlement/errors";
 
 export interface CrankActionRunner {
   executeAction(action: TriggerAction): Promise<string>;
@@ -17,6 +19,7 @@ export interface MarketStateReader {
 
 export interface MarketActionExecutorOptions {
   onMarketChanged?: (market: string) => void;
+  marketStateReader?: MarketStateReader;
 }
 
 /**
@@ -82,7 +85,7 @@ export class MarketActionExecutor {
         ? chainState === "RESOLVED"
         : record.action_type === "OPEN"
           ? chainState === "OPEN"
-        : chainState === "RESOLVED_PENDING" || chainState === "RESOLVED";
+        : chainState === "RESOLVED_PENDING" || chainState === "RESOLVED" || chainState === "VOIDED";
       if (completed) {
         this.store.updateMarketAction(record.id, "CONFIRMED");
         if (record.action_type !== "CONFIRM" && record.action_type !== "OPEN" && chainState === "RESOLVED_PENDING") {
@@ -94,13 +97,13 @@ export class MarketActionExecutor {
         continue;
       }
       this.store.requeueMarketAction(record.id);
-      await this.enqueue([action]);
+      await this.enqueueOne(action, reader);
     }
   }
 
-  private enqueueOne(action: TriggerAction): Promise<void> {
+  private enqueueOne(action: TriggerAction, reader = this.options.marketStateReader): Promise<void> {
     const previous = this.tails.get(action.fixtureId) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(() => this.execute(action));
+    const next = previous.catch(() => undefined).then(() => this.execute(action, reader));
     this.tails.set(action.fixtureId, next);
     return next.finally(() => {
       if (this.tails.get(action.fixtureId) === next) this.tails.delete(action.fixtureId);
@@ -119,10 +122,10 @@ export class MarketActionExecutor {
     return market;
   }
 
-  private async execute(action: TriggerAction): Promise<void> {
+  private async execute(action: TriggerAction, reader?: MarketStateReader): Promise<void> {
     if (action.type === "open_market") return this.open(action);
     if (action.type === "confirm_market") return this.confirm(action);
-    return this.resolve(action);
+    return this.resolve(action, reader);
   }
 
   private async open(action: Extract<TriggerAction, { type: "open_market" }>): Promise<void> {
@@ -152,7 +155,10 @@ export class MarketActionExecutor {
     this.changed(market);
   }
 
-  private async resolve(action: Extract<TriggerAction, { type: "resolve_market_onchain" | "resolve_market_offchain" }>): Promise<void> {
+  private async resolve(
+    action: Extract<TriggerAction, { type: "resolve_market_onchain" | "resolve_market_offchain" }>,
+    reader?: MarketStateReader,
+  ): Promise<void> {
     const market = this.marketFor(action);
     if (["RESOLVED_PENDING", "RESOLVED", "VOIDED"].includes(market.state)) return;
 
@@ -161,18 +167,37 @@ export class MarketActionExecutor {
     await this.fillSettlement.drain(market.market);
     await this.lifecycle.lockAndCleanup(market.market);
     const actionId = `${market.market}:${action.type}`;
-    this.persistAction(actionId, market, action, action.type === "resolve_market_onchain" ? "RESOLVE_ONCHAIN" : "RESOLVE_OFFCHAIN");
+    const persisted = this.persistAction(
+      actionId,
+      market,
+      action,
+      action.type === "resolve_market_onchain" ? "RESOLVE_ONCHAIN" : "RESOLVE_OFFCHAIN",
+    );
+    if (persisted.retry && reader) {
+      const chainState = await reader.getMarketState(market.market);
+      if (["RESOLVED_PENDING", "RESOLVED", "VOIDED"].includes(chainState)) {
+        this.lifecycle.reconcile(market.market, chainState);
+        this.store.updateMarketAction(actionId, "CONFIRMED");
+        this.changed(market.market);
+        return;
+      }
+      if (chainState !== "LOCKED") {
+        throw new Error(`cannot retry ${actionId}: on-chain market is ${chainState}, expected LOCKED`);
+      }
+    }
     this.store.markMarketActionRunning(actionId);
 
     try {
-      await this.crank.executeAction(action);
+      await this.crank.executeAction(persisted.action);
       this.lifecycle.markResolutionPending(market.market);
       this.store.updateMarketAction(actionId, "CONFIRMED");
       this.changed(market.market);
     } catch (error) {
       this.store.updateMarketAction(
         actionId,
-        isParticipantProofBlockedError(error) ? "BLOCKED" : "FAILED",
+        isParticipantProofBlockedError(error) || isProofSequenceUnavailableError(error) || error instanceof ProofNotReadyError
+          ? "BLOCKED"
+          : "FAILED",
         error instanceof Error ? error.message : String(error),
       );
       this.changed(market.market);
@@ -210,19 +235,66 @@ export class MarketActionExecutor {
     market: MarketRecord,
     action: TriggerAction,
     actionType: "OPEN" | "RESOLVE_ONCHAIN" | "RESOLVE_OFFCHAIN" | "CONFIRM",
-  ): void {
+  ): { action: TriggerAction; retry: boolean } {
     const existing = this.store.getMarketAction(id);
     if (existing) {
+      const durable = this.normalizeDurableAction(existing, JSON.parse(existing.payload_json) as TriggerAction);
+      this.assertDurableActionContext(existing, durable, action, market);
       this.store.requeueMarketAction(id);
-      return;
+      return { action: durable, retry: true };
     }
+    const settlementSequence = action.type === "resolve_market_onchain" && action.settlementSeq !== null
+      ? action.settlementSeq
+      : undefined;
     this.store.insertMarketAction({
       id,
       fixture_id: String(action.fixtureId),
       market: market.market,
       action_type: actionType,
+      settlement_sequence: settlementSequence,
       payload_json: JSON.stringify(action),
       status: "PENDING",
     });
+    return { action, retry: false };
+  }
+
+  private normalizeDurableAction(record: MarketActionRecord, durable: TriggerAction): TriggerAction {
+    if (durable.type !== "resolve_market_onchain") return durable;
+
+    const payloadSequence = durable.settlementSeq;
+    const storedSequence = record.settlement_sequence ?? null;
+    if (payloadSequence === null && storedSequence !== null) {
+      return { ...durable, settlementSeq: storedSequence };
+    }
+
+    return durable;
+  }
+
+  private assertDurableActionContext(
+    record: MarketActionRecord,
+    durable: TriggerAction,
+    requested: TriggerAction,
+    market: MarketRecord,
+  ): void {
+    const identity = (action: TriggerAction) => ({
+      type: action.type,
+      fixtureId: action.fixtureId,
+      matchPda: action.matchPda,
+      marketSeq: action.marketSeq,
+      marketType: action.marketType,
+    });
+    if (record.market !== market.market || record.fixture_id !== String(requested.fixtureId)) {
+      throw new Error(`durable action ${record.id} does not belong to market ${market.market}`);
+    }
+    if (JSON.stringify(identity(durable)) !== JSON.stringify(identity(requested))) {
+      throw new Error(`durable action context mismatch for ${record.id}`);
+    }
+    if (durable.type === "resolve_market_onchain") {
+      const payloadSequence = durable.settlementSeq;
+      const storedSequence = record.settlement_sequence ?? null;
+      if (payloadSequence !== null && storedSequence !== null && payloadSequence !== storedSequence) {
+        throw new Error(`durable settlement sequence mismatch for ${record.id}`);
+      }
+    }
   }
 }

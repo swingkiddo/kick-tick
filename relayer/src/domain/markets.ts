@@ -41,7 +41,8 @@ export type MarketCommand =
     })
   | (MarketCommandBase & {
       type: "resolve_market_onchain";
-      settlementSeq: TxLineSequence;
+      /** Null only for a blocked timeout intent whose safe boundary was not observed. */
+      settlementSeq: TxLineSequence | null;
       targetStatKey?: StatKey;
     })
   | (MarketCommandBase & {

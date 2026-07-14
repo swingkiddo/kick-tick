@@ -6,6 +6,7 @@ import { MarketActionExecutor } from "../src/market/action-executor";
 import { MarketType } from "../src/domain/markets";
 import { TriggerAction } from "../src/market/triggers";
 import { ParticipantProofBlockedError } from "../src/settlement/errors";
+import { ProofNotReadyError } from "../src/settlement/proof-gatherer";
 
 describe("MarketActionExecutor", () => {
   let store: ClobStore;
@@ -47,6 +48,7 @@ describe("MarketActionExecutor", () => {
     const market = store.listMarkets()[0];
     expect(market.state).to.equal("RESOLVED_PENDING");
     expect(store.listMarketActions(["CONFIRMED"]).map((record) => record.action_type)).to.deep.equal(["OPEN", "RESOLVE_ONCHAIN"]);
+    expect(store.getMarketAction(`${market.market}:resolve_market_onchain`)?.settlement_sequence).to.equal(99);
     expect(calls.map((call) => call.type)).to.deep.equal(["open_market", "resolve_market_onchain"]);
   });
 
@@ -122,5 +124,72 @@ describe("MarketActionExecutor", () => {
     expect(calls.map((call) => call.type)).to.deep.equal(["resolve_market_onchain"]);
     expect(store.listMarkets()[0].state).to.equal("RESOLVED_PENDING");
     expect(store.getMarketAction(`${market.market}:resolve_market_onchain`)).to.include({ status: "CONFIRMED" });
+  });
+
+  it("retries the persisted sequence and never substitutes a newer fixture cursor", async () => {
+    await executor.enqueue([open()]);
+    const market = store.listMarkets()[0];
+    const requested: TriggerAction = {
+      type: "resolve_market_onchain", fixtureId: 42, matchPda: "match", marketSeq: 1,
+      marketType: MarketType.NextGoalSide, settlementSeq: 99,
+    };
+    const attempts: TriggerAction[] = [];
+    let proofReady = false;
+    const retrying = new MarketActionExecutor(
+      store,
+      new ClobLifecycle(store, { lock: async () => undefined }),
+      { drain: async () => undefined },
+      {
+        executeAction: async (action) => {
+          attempts.push(action);
+          if (!proofReady) {
+            throw new ProofNotReadyError("proof not ready", {
+              status: 404, body: "processed scores record could not be found", fixtureId: 42, seq: 99, statKey: 1,
+            });
+          }
+          return "signature";
+        },
+      },
+      programId,
+      { marketStateReader: { getMarketState: async () => "LOCKED" } },
+    );
+
+    await retrying.enqueue([requested]).then(
+      () => expect.fail("missing exact proof should block"),
+      (error: ProofNotReadyError) => expect(error.seq).to.equal(99),
+    );
+    expect(store.getMarketAction(`${market.market}:resolve_market_onchain`)).to.include({
+      status: "BLOCKED", settlement_sequence: 99,
+    });
+
+    store.advanceFixtureCursor("42", 123);
+    proofReady = true;
+    await retrying.enqueue([{ ...requested, settlementSeq: 123 }]);
+
+    expect(attempts.map((action) => action.type === "resolve_market_onchain" ? action.settlementSeq : null)).to.deep.equal([99, 99]);
+    expect(store.getFixtureCursor("42")?.last_seq).to.equal(123);
+    expect(JSON.parse(store.getMarketAction(`${market.market}:resolve_market_onchain`)!.payload_json).settlementSeq).to.equal(99);
+  });
+
+  it("finishes recovery from terminal chain state without resubmitting resolution", async () => {
+    await executor.enqueue([open()]);
+    const market = store.listMarkets()[0];
+    store.upsertMarket({ ...market, state: "LOCKED" });
+    const resolve: TriggerAction = {
+      type: "resolve_market_onchain", fixtureId: 42, matchPda: "match", marketSeq: 1,
+      marketType: MarketType.NextGoalSide, settlementSeq: 99,
+    };
+    store.insertMarketAction({
+      id: `${market.market}:resolve_market_onchain`, fixture_id: "42", market: market.market,
+      action_type: "RESOLVE_ONCHAIN", settlement_sequence: 99,
+      payload_json: JSON.stringify(resolve), status: "RUNNING",
+    });
+
+    calls = [];
+    await executor.recover({ getMarketState: async () => "VOIDED" });
+
+    expect(calls).to.deep.equal([]);
+    expect(store.getMarket(market.market)?.state).to.equal("VOIDED");
+    expect(store.getMarketAction(`${market.market}:resolve_market_onchain`)?.status).to.equal("CONFIRMED");
   });
 });
