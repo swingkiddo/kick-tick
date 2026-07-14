@@ -10,7 +10,6 @@ export type WsServerMessage =
   | { type: "match_state"; data: { fixtureId: number; status: string; homeScore: number; awayScore: number; currentPeriod: string; matchClockMs: number } }
   | { type: "market_opened"; data: { fixtureId: number; marketSeq: number; marketType: string; lockSeconds: number; deadlineSeconds: number; expiresAt: number } }
   | { type: "market_resolved"; data: { fixtureId: number; marketSeq: number; outcome: string; txSig?: string } }
-  | { type: "market_confirmed"; data: { fixtureId: number; marketSeq: number; txSig?: string } }
   | { type: "market_cancelled"; data: { fixtureId: number; marketSeq: number } }
   | { type: "football_event"; data: { action: string; fixtureId: number; participant?: number; description: string } }
   | { type: "tx_status"; data: { fixtureId: number; marketSeq: number; status: string; txSig?: string; error?: string } }

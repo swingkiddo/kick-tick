@@ -63,7 +63,6 @@ tags: [architecture, data-flow, components]
 │   init_market        │       │ Live market board     │
 │   lock_market        │       │ Orderbook + trading   │
 │   resolve_market_*   │       │                       │
-│   confirm_market     │       │ Wallet: Phantom/Solflare│
 │   claim / withdraw   │       │                       │
 │ txoracle program     │       │ CLOB data, not demo   │
 │   validate_stat (CPI)│       │                       │
@@ -75,20 +74,20 @@ tags: [architecture, data-flow, components]
 ## Component Responsibilities
 
 ### Anchor Program (trustless, on-chain)
-- Market lifecycle (Open → Locked → ResolvedPending → Resolved/Voided)
+- Market lifecycle (Open → Locked → Resolved/Voided)
 - Markets stay `Open` while their outcome is still uncertain. The relayer locks
   immediately when an SSE event makes the outcome determinable, or after
   `expires_at` when the event did not occur.
 - SPL USDC custody in UserVault and MarketVault token accounts
 - Position tracking per user per market
 - Settlement via CPI `txoracle::validate_stat` or off-chain relayer
-- Instructions: `init_config`, `init_market`, `init_user`, `deposit`, `withdraw`, `confirm_market`, `resolve_market_with_proof`, `resolve_market_offchain`, `close_market_vault`, `claim`, `cleanup_position`, `set_relayer`
+- Instructions: `init_config`, `init_market`, `init_user`, `deposit`, `withdraw`, `resolve_market_with_proof`, `resolve_market_offchain`, `close_market_vault`, `claim`, `cleanup_position`, `set_relayer`
 - **Current:** CLOB-native market model with SQLite-backed relayer state
 
 ### Relayer (off-chain crank, trusted for MVP)
 - SQLite-backed CLOB order, fill, and market persistence with wallet-authenticated WebSocket sessions; no REST trading API
 - SSE consumer: parses live match actions (goal, corner, card, VAR)
-- Market trigger rules: opens, locks, resolves, and confirms CLOB markets based on match events
+- Market trigger rules: opens, locks, and resolves CLOB markets based on match events
 - Proof gatherer: fetches Merkle proofs from TxLINE REST
 - Crank: builds and sends Solana transactions
 - WebSocket: pushes market and orderbook statuses to frontend

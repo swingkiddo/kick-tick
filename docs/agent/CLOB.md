@@ -32,7 +32,10 @@ The configured relayer is trusted to validate signatures and submit fills. On-ch
 | Market vault | `market_vault`, market | Fully collateralized complete-set funds |
 | Position | `position`, market, owner | Outcome-share balances and claim state |
 
-Market states are `OPEN → LOCKED → RESOLVED_PENDING → RESOLVED`; cancelled fixtures become `VOIDED`. Order intake ends two seconds before expiry. The relayer drains fills, locks the market, resolves it from TxOracle (or permitted off-chain VAR data), confirms finality, then users claim and withdraw.
+Market states are `OPEN → LOCKED → RESOLVED`; cancelled fixtures become
+`VOIDED`. Order intake ends two seconds before expiry. The relayer drains
+fills, locks the market, and resolves it atomically from TxOracle or permitted
+trusted off-chain data; users can then claim and withdraw.
 
 Every on-chain fill supplies the market's next `fillSequence`. A retry that sees an already-consumed sequence is reconciled instead of being applied twice.
 

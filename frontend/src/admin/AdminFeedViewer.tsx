@@ -40,8 +40,7 @@ export default function AdminFeedViewer() {
               <span className={`px-1.5 py-0.5 rounded text-[10px] ${
                 msg.type === 'error' || msg.type === 'error_log' ? 'bg-red-400/20 text-red-400' :
                 msg.type === 'market_opened' ? 'bg-blue-400/20 text-blue-400' :
-                msg.type === 'market_confirmed' ? 'bg-green-400/20 text-green-400' :
-                msg.type === 'market_resolved' ? 'bg-yellow-400/20 text-yellow-400' :
+                msg.type === 'market_resolved' ? 'bg-green-400/20 text-green-400' :
                 'bg-gray-400/20 text-gray-400'
               }`}>{msg.type}</span>
             </div>

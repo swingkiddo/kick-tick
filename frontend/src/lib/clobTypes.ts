@@ -1,7 +1,7 @@
 export type OrderSide = 'BUY' | 'SELL';
 export type OrderStatus = 'OPEN' | 'PARTIAL' | 'FILLED' | 'CANCELLED' | 'REJECTED';
 export type FillStatus = 'MATCHED' | 'SUBMITTED' | 'CONFIRMED' | 'FAILED';
-export type MarketStatus = 'OPEN' | 'LOCKED' | 'RESOLVED_PENDING' | 'RESOLVED' | 'VOIDED';
+export type MarketStatus = 'OPEN' | 'LOCKED' | 'RESOLVED' | 'VOIDED';
 
 export interface ClobMarket {
   address: string;

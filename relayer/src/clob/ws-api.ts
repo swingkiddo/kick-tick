@@ -9,6 +9,7 @@ import { canonicalOrderMessage, ProtocolError, verifySignedCancellation, verifyS
 import { MatchingEngine } from "./matching-engine";
 import { ClobStore } from "./store";
 import { CancellationPayload, OrderPayload, SignedCancellation, SignedOrder, StoredOrder } from "./types";
+import { publicMarketState, type MarketRecord } from "../domain/markets";
 
 interface Session { challenge?: string; owner?: string; messages: number[]; marketSubscriptions: Set<string>; bookSubscriptions: Set<string>; }
 export interface ClobWsApiOptions {
@@ -37,6 +38,7 @@ const orderView = (order: StoredOrder) => ({
     : "0",
   settlement_status: order.pending_quantity > 0n ? "PENDING" : "CONFIRMED",
 });
+export const marketView = (market: MarketRecord) => ({ ...market, state: publicMarketState(market.state) });
 
 function canonicalChallenge(owner: string, challenge: string): Uint8Array {
   return Buffer.from(`${CHALLENGE_DOMAIN}\nowner=${owner}\nchallenge=${challenge}\n`, "utf8");
@@ -88,7 +90,7 @@ export class ClobWsApi {
   publishMarket(market: string): void {
     const entry = this.store.getMarket(market);
     if (!entry) return;
-    this.publish("market_update", market, entry, "marketSubscriptions");
+    this.publish("market_update", market, marketView(entry), "marketSubscriptions");
     this.publish("orderbook", market, this.orderbook(market), "bookSubscriptions");
   }
 
@@ -180,7 +182,7 @@ export class ClobWsApi {
   }
 
   private requireAuth(session: Session): asserts session is Session & { owner: string } { if (!session.owner || session.challenge) throw new ProtocolError("wallet authentication required"); }
-  private sendMarket(ws: WebSocket, market: string): void { const entry = this.store.getMarket(market); if (entry) send(ws, "market_update", entry); }
+  private sendMarket(ws: WebSocket, market: string): void { const entry = this.store.getMarket(market); if (entry) send(ws, "market_update", marketView(entry)); }
   private publish(type: string, market: string, data: unknown, field: "marketSubscriptions" | "bookSubscriptions"): void { for (const [ws, session] of this.sessions) if (session[field].has(market)) send(ws, type, data); }
   private orderbook(market: string): { market: string; bids: Record<number, Array<{ price_bps: number; quantity: string }>>; asks: Record<number, Array<{ price_bps: number; quantity: string }>> } {
     const bids: Record<number, Array<{ price_bps: number; quantity: string }>> = {}, asks: Record<number, Array<{ price_bps: number; quantity: string }>> = {};

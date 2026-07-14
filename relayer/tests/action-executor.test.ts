@@ -50,9 +50,14 @@ describe("MarketActionExecutor", () => {
     expect(store.listMarketActions(["CONFIRMED"]).map((record) => record.action_type)).to.deep.equal(["OPEN", "RESOLVE_ONCHAIN"]);
     expect(store.getMarketAction(`${market.market}:resolve_market_onchain`)?.settlement_sequence).to.equal(99);
     expect(calls.map((call) => call.type)).to.deep.equal(["open_market", "resolve_market_onchain"]);
+
+    const resolvedAt = market.updated_at;
+    await executor.recover({ getMarketState: async () => "RESOLVED" });
+    expect(calls.map((call) => call.type)).to.deep.equal(["open_market", "resolve_market_onchain"]);
+    expect(store.getMarket(market.market)?.updated_at).to.equal(resolvedAt);
   });
 
-  it("does not confirm a market when resolution failed", async () => {
+  it("does not mark a market resolved when resolution failed", async () => {
     const action = open();
     await executor.enqueue([action]);
     calls = [];
@@ -171,7 +176,7 @@ describe("MarketActionExecutor", () => {
     expect(JSON.parse(store.getMarketAction(`${market.market}:resolve_market_onchain`)!.payload_json).settlementSeq).to.equal(99);
   });
 
-  it("finishes recovery from terminal chain state without resubmitting resolution", async () => {
+  it("finishes recovery from Resolved before reconciliation and stays idempotent after restart", async () => {
     await executor.enqueue([open()]);
     const market = store.listMarkets()[0];
     store.upsertMarket({ ...market, state: "LOCKED" });
@@ -186,10 +191,23 @@ describe("MarketActionExecutor", () => {
     });
 
     calls = [];
-    await executor.recover({ getMarketState: async () => "VOIDED" });
+    await executor.recover({ getMarketState: async () => "RESOLVED" });
 
     expect(calls).to.deep.equal([]);
-    expect(store.getMarket(market.market)?.state).to.equal("VOIDED");
+    expect(store.getMarket(market.market)?.state).to.equal("RESOLVED");
     expect(store.getMarketAction(`${market.market}:resolve_market_onchain`)?.status).to.equal("CONFIRMED");
+
+    const restarted = new MarketActionExecutor(
+      store,
+      new ClobLifecycle(store, { lock: async () => undefined }),
+      { drain: async () => undefined },
+      { executeAction: async (action) => { calls.push(action); return "unexpected-signature"; } },
+      programId,
+    );
+    await restarted.recover({ getMarketState: async () => "RESOLVED" });
+
+    expect(calls).to.deep.equal([]);
+    expect(store.getMarket(market.market)?.state).to.equal("RESOLVED");
+    expect(store.listMarketActions(["CONFIRMED"]).filter(record => record.action_type === "RESOLVE_ONCHAIN")).to.have.length(1);
   });
 });

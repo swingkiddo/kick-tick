@@ -6,7 +6,7 @@ import type { ClobMarket, OrderSide } from '@/lib/clobTypes';
 
 const statusColor: Record<string, string> = {
   OPEN: 'bg-teal/15 text-teal', LOCKED: 'bg-yellow-400/15 text-yellow-300',
-  RESOLVED_PENDING: 'bg-blue-400/15 text-blue-300', RESOLVED: 'bg-green-400/15 text-green-300', VOIDED: 'bg-gray-400/15 text-gray-300',
+  RESOLVED: 'bg-green-400/15 text-green-300', VOIDED: 'bg-gray-400/15 text-gray-300',
   MATCHED: 'bg-blue-400/15 text-blue-300', SUBMITTED: 'bg-yellow-400/15 text-yellow-300', CONFIRMED: 'bg-green-400/15 text-green-300', FAILED: 'bg-red-400/15 text-red-300',
 };
 

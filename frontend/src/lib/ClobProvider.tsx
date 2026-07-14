@@ -56,7 +56,7 @@ function normalizeMarket(data: any): ClobMarket {
     title: String(data.title ?? data.description ?? data.marketType ?? 'Live market'),
     expiresAt: number(data.expiresAt ?? data.expires_at),
     outcomeNames: data.outcomeNames ?? data.outcomes ?? ['Yes', 'No'],
-    status: String(data.status ?? 'OPEN').toUpperCase() as ClobMarket['status'],
+    status: String(data.status ?? data.state ?? 'OPEN').toUpperCase() as ClobMarket['status'],
     fillSequence: data.fillSequence?.toString?.() ?? data.fill_sequence?.toString?.() ?? data.chain_fill_sequence?.toString?.(),
     totalVolume: data.totalVolume?.toString?.() ?? data.total_volume?.toString?.(),
   };

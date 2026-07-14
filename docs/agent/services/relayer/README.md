@@ -14,9 +14,10 @@ The relayer is a durable single-writer CLOB service. It verifies wallet-signed o
 
 It also runs TxLINE market lifecycle handling: open market, keep intake open
 while the outcome is uncertain, freeze intake when an event determines the
-outcome (or at deadline), drain matched fills, lock, resolve, confirm, and
-retain enough state to recover safely after a restart. SQLite persistence is
-required; the relayer is not an in-memory-only crank.
+outcome (or at deadline), drain matched fills, lock, and resolve atomically to
+the terminal `RESOLVED` state. It retains enough state to recover safely after
+a restart. SQLite persistence is required; the relayer is not an
+in-memory-only crank.
 
 Use `CLOB_DB_PATH` to select the database location. `./scripts/run.sh relayer` persists the default database under `relayer/data/`. See [the WebSocket API](./API.md), [settlement and recovery](./SETTLEMENT.md), and [the architecture](./ARCHITECTURE.md) for the wire protocol, backup/recovery procedure, and trusted-relayer model.
 

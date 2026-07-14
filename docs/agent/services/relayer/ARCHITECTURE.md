@@ -140,6 +140,11 @@ interval between requests and defaults to 750 ms.
   resumes the same intent without double release.
 - Local lifecycle state is not advanced before the corresponding on-chain
   transition is confirmed.
+- A confirmed proof-backed or trusted off-chain resolution transaction is the
+  single terminal `RESOLVED` transition. Recovery treats an observed on-chain
+  `RESOLVED` state as completed work and never creates a follow-up transaction.
+- `resolve_market_offchain` is an explicit configured-relayer trust boundary;
+  proof-backed resolution remains authenticated by TxOracle CPI.
 
 ## Current reliability boundaries
 

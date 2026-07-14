@@ -28,22 +28,21 @@ Rules engine in `src/market/triggers.ts`. Converts match events and time windows
 ```typescript
 type MarketCommand =
   | { type: "open_market"; fixtureId; matchPda; marketSeq; marketType; deadlineSeconds }
-  | { type: "lock_market"; fixtureId; matchPda; marketSeq; reason: "event" | "deadline" }
   | { type: "resolve_market_onchain"; fixtureId; matchPda; marketSeq; marketType; settlementSeq }
   | { type: "resolve_market_offchain"; fixtureId; matchPda; marketSeq; marketType; outcome: "Yes" | "No" }
 ```
 
 These commands are the canonical relayer domain vocabulary. The lifecycle
 executor maps them to CLOB persistence, locking, proof/off-chain resolution,
-and confirmation work.
+and terminal resolution work.
 
 ### Market States
 
 ```
 OPEN → LOCKED → RESOLVED
-  │                  │
-  ▼                  ▼
-(VOIDED)       (confirmed after resolution)
+  │
+  ▼
+VOIDED
 ```
 
 ---
@@ -194,12 +193,11 @@ Polled every 5 seconds by `RelayerScheduler` in `src/app/scheduler.ts`.
 checkTimeouts(fixtureId):
   for each market:
     if market expired (now >= expiresAt):
-      lock_market(reason="deadline")
+      stop intake, drain fills, and lock the market
       if market requires oracle proof:
         resolve_market_onchain(seq=persisted_deadline_boundary_sequence)
       else:
         void_market_if_correlated_terminal_event_is_unrecoverable
-    if market is resolved pending and confirmation is allowed:
 ```
 
 ---

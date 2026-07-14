@@ -71,11 +71,10 @@ export default function AdminMatchDetail() {
     return msgs.length > 0 ? msgs[msgs.length - 1].data : null;
   }, [messages, fid]);
 
-  type MarketMsg = Extract<WsServerMessage, { type: 'market_opened' | 'market_resolved' | 'market_confirmed' | 'market_cancelled' }>;
+  type MarketMsg = Extract<WsServerMessage, { type: 'market_opened' | 'market_resolved' | 'market_cancelled' }>;
   const marketEvents = useMemo(() =>
     messages.filter((m): m is MarketMsg =>
-      (m.type === 'market_opened' || m.type === 'market_resolved' ||
-       m.type === 'market_confirmed' || m.type === 'market_cancelled') &&
+      (m.type === 'market_opened' || m.type === 'market_resolved' || m.type === 'market_cancelled') &&
       m.data.fixtureId === fid
     ),
   [messages, fid]);
@@ -148,8 +147,7 @@ export default function AdminMatchDetail() {
                   <td className="p-3">
                     <span className={`px-2 py-0.5 rounded text-xs ${
                       e.type === 'market_opened' ? 'bg-blue-400/10 text-blue-400' :
-                      e.type === 'market_resolved' ? 'bg-yellow-400/10 text-yellow-400' :
-                      e.type === 'market_confirmed' ? 'bg-green-400/10 text-green-400' :
+                      e.type === 'market_resolved' ? 'bg-green-400/10 text-green-400' :
                       e.type === 'market_cancelled' ? 'bg-red-400/10 text-red-400' : ''
                     }`}>{e.type}</span>
                   </td>

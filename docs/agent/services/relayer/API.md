@@ -254,19 +254,6 @@ Sent on goal, score adjustment, status change.
 }
 ```
 
-### Market Confirmed
-
-```json
-{
-  "type": "market_confirmed",
-  "data": {
-    "fixtureId": 542179,
-    "marketSeq": 3,
-    "txSig": "5KtPn2..."
-  }
-}
-```
-
 ### Market Cancelled
 
 ```json

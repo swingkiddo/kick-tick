@@ -224,4 +224,11 @@ export const MIGRATIONS: readonly Migration[] = [
         PRIMARY KEY (fixture_id, settlement_sequence, proof_version, stat_keys)
       );`,
   },
+  {
+    version: 11,
+    name: "terminal_market_resolution",
+    sql: `
+      UPDATE markets SET state='LOCKED' WHERE state='RESOLVED_PENDING';
+      DELETE FROM market_actions WHERE action_type='CONFIRM';`,
+  },
 ];

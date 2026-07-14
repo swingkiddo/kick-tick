@@ -9,7 +9,7 @@ import { useWs } from './WebSocketProvider';
 
 const reader = new ReadonlyKicktickClient();
 const short = (value: string) => `${value.slice(0, 6)}…${value.slice(-4)}`;
-const statusNames = ['OPEN', 'LOCKED', 'RESOLVED_PENDING', 'RESOLVED', 'VOIDED'];
+const statusNames = ['OPEN', 'LOCKED', 'RESOLVED', 'VOIDED'];
 const marketTypes = [
   'NextGoalSide', 'GoalInWindow', 'NextCorner', 'CornerInWindow',
   'NextYellowCard', 'YellowCardInWindow', 'RedCardInMatch',

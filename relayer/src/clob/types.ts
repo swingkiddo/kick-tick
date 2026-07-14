@@ -92,7 +92,7 @@ export interface MarketActionRecord {
   id: string;
   fixture_id: string;
   market: string;
-  action_type: "OPEN" | "RESOLVE_ONCHAIN" | "RESOLVE_OFFCHAIN" | "CONFIRM";
+  action_type: "OPEN" | "RESOLVE_ONCHAIN" | "RESOLVE_OFFCHAIN";
   /** Exact TxLINE sequence selected before proof gathering. Null means no safe boundary was observed. */
   settlement_sequence?: number;
   payload_json: string;

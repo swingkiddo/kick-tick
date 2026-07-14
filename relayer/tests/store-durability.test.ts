@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import { ClobStore } from "../src/clob/store";
+import { MIGRATIONS } from "../src/clob/persistence/migrations";
 
 describe("ClobStore durable relayer state", () => {
   let store: ClobStore;
@@ -36,6 +37,25 @@ describe("ClobStore durable relayer state", () => {
 
     store.updateMarketAction("resolve-42-1", "FAILED", "proof unavailable");
     expect(store.getMarketAction("resolve-42-1")).to.include({ status: "FAILED", error: "proof unavailable" });
+  });
+
+  it("removes legacy confirmation work and restores pending markets to Locked", () => {
+    store.upsertMarket({
+      market: "legacy-market", fixture_id: "42", market_type: "VARCheck", market_seq: "2",
+      outcome_count: 2, expires_at: 1_800_000_000, state: "LOCKED",
+    });
+    store.db.prepare("UPDATE markets SET state='RESOLVED_PENDING' WHERE market=?").run("legacy-market");
+    store.db.prepare(`INSERT INTO market_actions
+      (id,fixture_id,market,action_type,settlement_sequence,payload_json,status,attempts,error,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+        "legacy-confirm", "42", "legacy-market", "CONFIRM", null,
+        JSON.stringify({ type: "confirm_market" }), "PENDING", 0, null, 1, 1,
+      );
+
+    store.db.exec(MIGRATIONS[MIGRATIONS.length - 1].sql);
+
+    expect(store.getMarket("legacy-market")?.state).to.equal("LOCKED");
+    expect(store.db.prepare("SELECT COUNT(*) AS count FROM market_actions WHERE action_type='CONFIRM'").get()).to.deep.equal({ count: 0 });
   });
 
   it("persists and idempotently updates on-chain matches", () => {

@@ -40,7 +40,7 @@ tags: [data-flow, SSE, CPI, WebSocket]
 │    • Event-triggered: goal→lock/resolve NextGoalSide        │
 │    • Cron: every 5min→GoalInWindow                          │
 │    • Shootout mode: PE status→sequential CLOB markets       │
-│    • Timeouts: deadline→drain fills, lock, resolve, confirm │
+│    • Timeouts: deadline→drain fills, lock, resolve          │
 │       │                                                     │
 │       ├──► proof-gatherer (GET /stat-validation-v3)         │
 │       │       │                                             │

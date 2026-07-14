@@ -5,6 +5,7 @@ import { WebSocket } from "ws";
 import { WsServer, TestClientMessage } from "./ws-server";
 import { AnchorClient, AnchorClientError } from "../clients/anchor-client";
 import { MarketType } from "../domain/markets";
+import { marketView } from "../clob/ws-api";
 import { SoccerAction, StatusId } from "../domain/football/types";
 import { ClobStore } from "../clob/store";
 import { ClobLifecycle } from "../clob/lifecycle";
@@ -166,7 +167,7 @@ export class TestController {
   }
 
   private snapshot(ws: WebSocket): void {
-    send(ws, "test_snapshot", { matches: this.options.watcher.getAllFixtures().map(state => ({ fixtureId: state.fixtureId, status: state.status, homeScore: state.homeScore, awayScore: state.awayScore })), markets: this.options.store.listMarkets() });
+    send(ws, "test_snapshot", { matches: this.options.watcher.getAllFixtures().map(state => ({ fixtureId: state.fixtureId, status: state.status, homeScore: state.homeScore, awayScore: state.awayScore })), markets: this.options.store.listMarkets().map(marketView) });
   }
 
   private reset(ws: WebSocket): void { this.options.store.clearForTest(); this.options.watcher.clear(); this.options.trigger.reset(); send(ws, "test_ack", { command: "test_reset" }); }

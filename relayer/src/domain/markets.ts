@@ -16,6 +16,12 @@ export enum MarketType {
 export type MarketOutcome = "None" | "Yes" | "No" | "NoGoal" | "Home" | "Away" | "Cancelled";
 export type ResolvedMarketOutcome = Exclude<MarketOutcome, "None">;
 export type MarketState = "OPEN" | "LOCKING" | "LOCKED" | "RESOLVED" | "VOIDED";
+export type PublicMarketState = Exclude<MarketState, "LOCKING">;
+
+/** The local LOCKING guard is exposed to clients as the canonical LOCKED state. */
+export function publicMarketState(state: MarketState): PublicMarketState {
+  return state === "LOCKING" ? "LOCKED" : state;
+}
 
 export interface MarketOpenParams {
   participant: number;
