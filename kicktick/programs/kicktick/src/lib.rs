@@ -149,6 +149,14 @@ pub mod kicktick {
         )
     }
 
+    pub fn settle_merge(
+        ctx: Context<SettleMerge>,
+        fill_seq: u64,
+        quantity: u64,
+    ) -> Result<()> {
+        instructions::trade::settle_merge_handler(ctx, fill_seq, quantity)
+    }
+
     // ===== Redemption =====
 
     pub fn claim(ctx: Context<Claim>) -> Result<()> {

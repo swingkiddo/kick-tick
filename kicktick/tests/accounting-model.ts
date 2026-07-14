@@ -76,6 +76,8 @@ const bn = (value: bigint | number): anchor.BN => new anchor.BN(value.toString()
 const key = (value: PublicKey): string => value.toBase58();
 const ceilCost = (quantity: bigint, price: number): bigint =>
   (quantity * BigInt(price) + 9_999n) / 10_000n;
+const floorCost = (quantity: bigint, price: number): bigint =>
+  (quantity * BigInt(price)) / 10_000n;
 
 function variant(value: Record<string, unknown>): string {
   return Object.keys(value)[0];
@@ -569,6 +571,71 @@ describe('KT-INV model-based accounting', () => {
     );
   }
 
+  function mergeAccounts(market: MarketModel, yesOrder: OrderModel, noOrder: OrderModel) {
+    const yesSeller = users.get(yesOrder.owner)!;
+    const noSeller = users.get(noOrder.owner)!;
+    return {
+      relayer: provider.wallet.publicKey,
+      config: configPda,
+      market: market.key,
+      marketVault: market.vaultKey,
+      collateralMint: COLLATERAL_MINT,
+      tokenProgram: TOKEN_PROGRAM_ID,
+      yes: {
+        owner: yesSeller.wallet.publicKey,
+        account: findUserPda(yesSeller.wallet.publicKey, program.programId),
+        vault: findUserVaultPda(yesSeller.wallet.publicKey, program.programId),
+        position: findPositionPda(market.key, yesSeller.wallet.publicKey, program.programId),
+        order: orderPda(yesOrder),
+      },
+      no: {
+        owner: noSeller.wallet.publicKey,
+        account: findUserPda(noSeller.wallet.publicKey, program.programId),
+        vault: findUserVaultPda(noSeller.wallet.publicKey, program.programId),
+        position: findPositionPda(market.key, noSeller.wallet.publicKey, program.programId),
+        order: orderPda(noOrder),
+      },
+    };
+  }
+
+  async function mergeFill(
+    market: MarketModel,
+    yesOrder: OrderModel,
+    noOrder: OrderModel,
+    quantity: bigint,
+  ) {
+    const sequence = market.fillSequence;
+    await step(
+      `merge fill(seq=${sequence},q=${quantity})`,
+      () => program.methods
+        .settleMerge(bn(sequence), bn(quantity))
+        .accounts(mergeAccounts(market, yesOrder, noOrder))
+        .rpc(),
+      () => {
+        const yesSeller = users.get(yesOrder.owner)!;
+        const noSeller = users.get(noOrder.owner)!;
+        const yesPayout = quantity - floorCost(quantity, noOrder.price);
+        const noPayout = floorCost(quantity, noOrder.price);
+        consume(yesOrder, quantity, 0n);
+        consume(noOrder, quantity, 0n);
+        const yesPosition = market.positions.get(yesOrder.owner)!;
+        const noPosition = market.positions.get(noOrder.owner)!;
+        yesPosition.shares[0] -= quantity;
+        yesPosition.locked[0] -= quantity;
+        noPosition.shares[1] -= quantity;
+        noPosition.locked[1] -= quantity;
+        yesSeller.available += yesPayout;
+        yesSeller.vault += yesPayout;
+        noSeller.available += noPayout;
+        noSeller.vault += noPayout;
+        market.collateral -= quantity;
+        market.vault -= quantity;
+        market.volume += quantity;
+        market.fillSequence += 1n;
+      },
+    );
+  }
+
   async function expectRejected(name: string, operation: () => Promise<unknown>, expected: string) {
     const before = await chainSnapshot();
     const modelBefore = modelSnapshot();
@@ -853,9 +920,61 @@ describe('KT-INV model-based accounting', () => {
     await cancelOrder(shareBuyer);
     await cancelOrder(shareSeller);
 
+    const mergeNoSeller = completeUsers[1];
+    await split(main, mergeNoSeller, 300n);
+    const roundingYes = await createOrder(main, seller, 22n, 'sell', 0, 3_900, 101n);
+    const roundingNo = await createOrder(main, mergeNoSeller, 23n, 'sell', 1, 6_000, 101n);
+    await mergeFill(main, roundingYes, roundingNo, 101n);
+    await expectRejected(
+      'duplicate merge fill sequence',
+      () => program.methods
+        .settleMerge(bn(main.fillSequence - 1n), bn(101))
+        .accounts(mergeAccounts(main, roundingYes, roundingNo))
+        .rpc(),
+      'InvalidFillSequence',
+    );
+
+    const nonCrossingYes = await createOrder(main, seller, 24n, 'sell', 0, 6_000, 100n);
+    const nonCrossingNo = await createOrder(main, mergeNoSeller, 25n, 'sell', 1, 5_000, 100n);
+    await expectRejected(
+      'non-crossing merge orders',
+      () => program.methods
+        .settleMerge(bn(main.fillSequence), bn(100))
+        .accounts(mergeAccounts(main, nonCrossingYes, nonCrossingNo))
+        .rpc(),
+      'InvalidOrder',
+    );
+    await cancelOrder(nonCrossingYes);
+    await cancelOrder(nonCrossingNo);
+
+    const insufficientYes = await createOrder(main, seller, 26n, 'sell', 0, 4_000, 100n);
+    const insufficientNo = await createOrder(main, mergeNoSeller, 27n, 'sell', 1, 6_000, 100n);
+    await expectRejected(
+      'merge quantity exceeds locked shares',
+      () => program.methods
+        .settleMerge(bn(main.fillSequence), bn(200))
+        .accounts(mergeAccounts(main, insufficientYes, insufficientNo))
+        .rpc(),
+      'InsufficientShares',
+    );
+    await cancelOrder(insufficientYes);
+    await cancelOrder(insufficientNo);
+
     const terminalOrder = await createOrder(main, completeUsers[1], 30n, 'buy', 0, 5_000, 100n);
+    const lockedYes = await createOrder(main, seller, 31n, 'sell', 0, 4_000, 100n);
+    const lockedNo = await createOrder(main, mergeNoSeller, 32n, 'sell', 1, 6_000, 100n);
     await lock(main);
+    await expectRejected(
+      'locked market merge',
+      () => program.methods
+        .settleMerge(bn(main.fillSequence), bn(100))
+        .accounts(mergeAccounts(main, lockedYes, lockedNo))
+        .rpc(),
+      'MarketNotOpen',
+    );
     await cleanupOrder(terminalOrder);
+    await cleanupOrder(lockedYes);
+    await cleanupOrder(lockedNo);
     await voidMarket(main);
     for (const user of allUsers) await claimAndCleanup(main, user);
 
@@ -865,7 +984,24 @@ describe('KT-INV model-based accounting', () => {
     await resolve(resolved, 0);
     await claimAndCleanup(resolved, buyer);
 
-    assert.isAtLeast(actionLog.length, 25, `seed=${seed} action coverage`);
+    const expired = await createMarket(3, 15);
+    await split(expired, seller, 100n);
+    await split(expired, mergeNoSeller, 100n);
+    const expiredYes = await createOrder(expired, seller, 40n, 'sell', 0, 4_000, 100n);
+    const expiredNo = await createOrder(expired, mergeNoSeller, 41n, 'sell', 1, 6_000, 100n);
+    await new Promise((resolve) => setTimeout(resolve, 16_000));
+    await expectRejected(
+      'expired market merge',
+      () => program.methods
+        .settleMerge(bn(expired.fillSequence), bn(100))
+        .accounts(mergeAccounts(expired, expiredYes, expiredNo))
+        .rpc(),
+      'DeadlinePassed',
+    );
+    await cleanupOrder(expiredYes);
+    await cleanupOrder(expiredNo);
+
+    assert.isAtLeast(actionLog.length, 40, `seed=${seed} action coverage`);
     assert.equal(main.openPositions, 0n, 'void cleanup completed');
     assert.equal(resolved.openPositions, 0n, 'resolved cleanup completed');
     assert.equal(

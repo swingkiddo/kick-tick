@@ -3,7 +3,7 @@ use anchor_spl::token::{Mint, Token, TokenAccount};
 
 use crate::constants::*;
 use crate::errors::KickTickError;
-use crate::instructions::token::{assert_market_liability_delta, assert_user_custody_delta, validate_market_liability, validate_user_custody};
+use crate::instructions::token::{assert_market_liability_delta, assert_user_custody_delta, validate_market_liability, validate_user_custody, validate_user_vault};
 use crate::state::*;
 
 #[derive(Accounts)]
@@ -53,6 +53,37 @@ pub struct SettleShareTrade<'info> {
     pub seller_position: Box<Account<'info, Position>>,
     #[account(mut, seeds = [SEED_ORDER, seller.key().as_ref(), &seller_order.nonce.to_le_bytes()], bump = seller_order.bump)]
     pub seller_order: Box<Account<'info, OrderAccount>>,
+}
+
+#[derive(Accounts)]
+pub struct MergeParticipant<'info> {
+    /// CHECK: authenticated by the configured relayer through the matching order.
+    pub owner: UncheckedAccount<'info>,
+    #[account(mut, seeds = [SEED_USER, owner.key().as_ref()], bump = account.bump, constraint = account.owner == owner.key() @ KickTickError::Unauthorized)]
+    pub account: Box<Account<'info, UserAccount>>,
+    #[account(mut, seeds = [SEED_USER_VAULT, owner.key().as_ref()], bump = account.vault_bump)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub position: Box<Account<'info, Position>>,
+    #[account(mut)]
+    pub order: Box<Account<'info, OrderAccount>>,
+}
+
+#[derive(Accounts)]
+pub struct SettleMerge<'info> {
+    #[account(mut)]
+    pub relayer: Signer<'info>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, constraint = config.is_compatible(config.to_account_info().data_len()) @ KickTickError::IncompatibleConfigLayout, constraint = config.relayer == relayer.key() @ KickTickError::UnauthorizedRelayer)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [SEED_MARKET, &market.fixture_id.to_le_bytes(), &[market.market_type as u8], &market.market_seq.to_le_bytes()], bump = market.bump)]
+    pub market: Box<Account<'info, Market>>,
+    #[account(mut, seeds = [SEED_MARKET_VAULT, market.key().as_ref()], bump = market.vault_bump,
+        token::mint = collateral_mint, token::authority = market, token::token_program = token_program)]
+    pub market_vault: Box<Account<'info, TokenAccount>>,
+    #[account(address = config.collateral_mint @ KickTickError::InvalidCollateralMint)] pub collateral_mint: Box<Account<'info, Mint>>,
+    #[account(address = config.collateral_token_program @ KickTickError::InvalidCollateralTokenProgram)] pub token_program: Program<'info, Token>,
+    pub yes: MergeParticipant<'info>,
+    pub no: MergeParticipant<'info>,
 }
 
 pub fn settle_complete_set_handler<'info>(
@@ -200,6 +231,164 @@ pub fn settle_share_trade_handler(
     Ok(())
 }
 
+pub fn settle_merge_handler(
+    ctx: Context<SettleMerge>,
+    fill_seq: u64,
+    quantity: u64,
+) -> Result<()> {
+    require!(
+        ctx.accounts.yes.owner.key() != ctx.accounts.no.owner.key(),
+        KickTickError::InvalidAccountData
+    );
+    check_fill(&ctx.accounts.market, fill_seq, quantity)?;
+    require!(ctx.accounts.market.outcome_count == 2, KickTickError::BinaryMarketOnly);
+    validate_market_liability(&ctx.accounts.market, &ctx.accounts.market_vault)?;
+    let market_key = ctx.accounts.market.key();
+    validate_merge_participant(&ctx.accounts.yes, market_key, &ctx.accounts.config, ctx.program_id)?;
+    validate_merge_participant(&ctx.accounts.no, market_key, &ctx.accounts.config, ctx.program_id)?;
+    validate_order(
+        &ctx.accounts.yes.order,
+        ctx.accounts.yes.owner.key(),
+        market_key,
+        OrderSide::Sell,
+        0,
+        ctx.accounts.yes.order.price_bps,
+        quantity,
+    )?;
+    validate_order(
+        &ctx.accounts.no.order,
+        ctx.accounts.no.owner.key(),
+        market_key,
+        OrderSide::Sell,
+        1,
+        ctx.accounts.no.order.price_bps,
+        quantity,
+    )?;
+    check_price(ctx.accounts.yes.order.price_bps)?;
+    check_price(ctx.accounts.no.order.price_bps)?;
+    let price_sum = ctx.accounts.yes.order.price_bps
+        .checked_add(ctx.accounts.no.order.price_bps)
+        .ok_or(KickTickError::Overflow)?;
+    require!(price_sum <= PRICE_SCALE_BPS, KickTickError::InvalidOrder);
+    require!(
+        ctx.accounts.yes.position.shares[0] >= quantity
+            && ctx.accounts.yes.position.locked_shares[0] >= quantity
+            && ctx.accounts.no.position.shares[1] >= quantity
+            && ctx.accounts.no.position.locked_shares[1] >= quantity,
+        KickTickError::InsufficientShares
+    );
+
+    let payouts = merge_payouts(
+        quantity,
+        ctx.accounts.yes.order.price_bps,
+        ctx.accounts.no.order.price_bps,
+    )?;
+    let market_liability_before = ctx.accounts.market.collateral;
+    let market_vault_before = ctx.accounts.market_vault.amount;
+    let yes_ledger_before = ctx.accounts.yes.account.available_balance
+        .checked_add(ctx.accounts.yes.account.reserved_balance)
+        .ok_or(KickTickError::Overflow)?;
+    let no_ledger_before = ctx.accounts.no.account.available_balance
+        .checked_add(ctx.accounts.no.account.reserved_balance)
+        .ok_or(KickTickError::Overflow)?;
+    let yes_vault_before = ctx.accounts.yes.vault.amount;
+    let no_vault_before = ctx.accounts.no.vault.amount;
+
+    let fixture_id = ctx.accounts.market.fixture_id.to_le_bytes();
+    let market_type = [ctx.accounts.market.market_type as u8];
+    let market_seq = ctx.accounts.market.market_seq.to_le_bytes();
+    let market_bump = [ctx.accounts.market.bump];
+    let market_seeds: &[&[u8]] = &[
+        SEED_MARKET,
+        &fixture_id,
+        &market_type,
+        &market_seq,
+        &market_bump,
+    ];
+    crate::instructions::token::transfer_checked(
+        ctx.accounts.token_program.to_account_info(),
+        ctx.accounts.market_vault.to_account_info(),
+        ctx.accounts.collateral_mint.to_account_info(),
+        ctx.accounts.yes.vault.to_account_info(),
+        ctx.accounts.market.to_account_info(),
+        payouts[0],
+        ctx.accounts.config.collateral_decimals,
+        Some(&[market_seeds]),
+    )?;
+    crate::instructions::token::transfer_checked(
+        ctx.accounts.token_program.to_account_info(),
+        ctx.accounts.market_vault.to_account_info(),
+        ctx.accounts.collateral_mint.to_account_info(),
+        ctx.accounts.no.vault.to_account_info(),
+        ctx.accounts.market.to_account_info(),
+        payouts[1],
+        ctx.accounts.config.collateral_decimals,
+        Some(&[market_seeds]),
+    )?;
+
+    consume_sell_order(
+        &mut ctx.accounts.yes.order,
+        &mut ctx.accounts.yes.position,
+        0,
+        quantity,
+    )?;
+    consume_sell_order(
+        &mut ctx.accounts.no.order,
+        &mut ctx.accounts.no.position,
+        1,
+        quantity,
+    )?;
+    ctx.accounts.yes.account.available_balance = ctx.accounts.yes.account.available_balance
+        .checked_add(payouts[0])
+        .ok_or(KickTickError::Overflow)?;
+    ctx.accounts.no.account.available_balance = ctx.accounts.no.account.available_balance
+        .checked_add(payouts[1])
+        .ok_or(KickTickError::Overflow)?;
+    ctx.accounts.market.collateral = ctx.accounts.market.collateral
+        .checked_sub(quantity)
+        .ok_or(KickTickError::Overflow)?;
+    ctx.accounts.market.total_volume = ctx.accounts.market.total_volume
+        .checked_add(quantity)
+        .ok_or(KickTickError::Overflow)?;
+    ctx.accounts.market.fill_sequence = ctx.accounts.market.fill_sequence
+        .checked_add(1)
+        .ok_or(KickTickError::Overflow)?;
+
+    ctx.accounts.market_vault.reload()?;
+    ctx.accounts.yes.vault.reload()?;
+    ctx.accounts.no.vault.reload()?;
+    let yes_ledger_after = ctx.accounts.yes.account.available_balance
+        .checked_add(ctx.accounts.yes.account.reserved_balance)
+        .ok_or(KickTickError::Overflow)?;
+    let no_ledger_after = ctx.accounts.no.account.available_balance
+        .checked_add(ctx.accounts.no.account.reserved_balance)
+        .ok_or(KickTickError::Overflow)?;
+    assert_market_liability_delta(
+        market_liability_before,
+        market_vault_before,
+        ctx.accounts.market.collateral,
+        ctx.accounts.market_vault.amount,
+        quantity,
+        false,
+    )?;
+    assert_user_custody_delta(
+        yes_ledger_before,
+        yes_vault_before,
+        yes_ledger_after,
+        ctx.accounts.yes.vault.amount,
+        payouts[0],
+        true,
+    )?;
+    assert_user_custody_delta(
+        no_ledger_before,
+        no_vault_before,
+        no_ledger_after,
+        ctx.accounts.no.vault.amount,
+        payouts[1],
+        true,
+    )
+}
+
 fn check_fill(market: &Market, fill_seq: u64, quantity: u64) -> Result<()> {
     require!(
         market.status == MarketStatus::Open,
@@ -250,6 +439,34 @@ fn record_complete_fill(market: &mut Market, quantity: u64) -> Result<()> {
         .checked_add(1)
         .ok_or(KickTickError::Overflow)?;
     Ok(())
+}
+
+fn merge_payouts(quantity: u64, yes_price: u16, no_price: u16) -> Result<[u64; 2]> {
+    let no_payout = price_cost(quantity, no_price)?;
+    let yes_payout = quantity.checked_sub(no_payout).ok_or(KickTickError::Overflow)?;
+    require!(
+        yes_payout >= price_cost(quantity, yes_price)?,
+        KickTickError::InvalidOrder
+    );
+    Ok([yes_payout, no_payout])
+}
+
+fn consume_sell_order(
+    order: &mut OrderAccount,
+    position: &mut Position,
+    outcome: usize,
+    quantity: u64,
+) -> Result<()> {
+    order.remaining_quantity = order.remaining_quantity
+        .checked_sub(quantity)
+        .ok_or(KickTickError::Overflow)?;
+    position.shares[outcome] = position.shares[outcome]
+        .checked_sub(quantity)
+        .ok_or(KickTickError::Overflow)?;
+    position.locked_shares[outcome] = position.locked_shares[outcome]
+        .checked_sub(quantity)
+        .ok_or(KickTickError::Overflow)?;
+    update_order_after_fill(order, position)
 }
 #[allow(clippy::too_many_arguments)]
 fn settle_remaining_participant<'info>(
@@ -344,6 +561,39 @@ fn validate_position<'info>(
     require!(!position.claimed, KickTickError::AlreadyClaimed);
     Ok(())
 }
+
+fn validate_merge_participant<'info>(
+    participant: &MergeParticipant<'info>,
+    market_key: Pubkey,
+    config: &Config,
+    program_id: &Pubkey,
+) -> Result<()> {
+    let owner = participant.owner.key();
+    validate_user_vault(config, &participant.vault, participant.account.key())?;
+    validate_user_custody(&participant.account, &participant.vault)?;
+    assert_pda(
+        &participant.position.key(),
+        &[
+            SEED_POSITION,
+            market_key.as_ref(),
+            owner.as_ref(),
+            &[participant.position.bump],
+        ],
+        program_id,
+    )?;
+    assert_pda(
+        &participant.order.key(),
+        &[
+            SEED_ORDER,
+            owner.as_ref(),
+            &participant.order.nonce.to_le_bytes(),
+            &[participant.order.bump],
+        ],
+        program_id,
+    )?;
+    validate_position(&participant.position, owner, market_key)
+}
+
 fn transfer_reserved_collateral<'info>(
     ua: &mut Account<'info, UserAccount>,
     source: AccountInfo<'info>,
@@ -434,7 +684,7 @@ use crate::instructions::token::price_cost;
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_complete_set_costs, update_order_after_fill};
+    use super::{merge_payouts, normalize_complete_set_costs, update_order_after_fill};
     use crate::state::{OrderAccount, OrderSide, OrderStatus, Position};
     use anchor_lang::prelude::Pubkey;
 
@@ -478,6 +728,12 @@ mod tests {
         let mut costs = [40, 62];
         normalize_complete_set_costs(&mut costs, &[40, 62], 101).unwrap();
         assert_eq!(costs, [40, 61]);
+    }
+
+    #[test]
+    fn merge_rounding_assigns_surplus_to_yes() {
+        assert_eq!(merge_payouts(101, 3_900, 6_000).unwrap(), [41, 60]);
+        assert_eq!(merge_payouts(101, 3_900, 6_100).unwrap(), [40, 61]);
     }
 
     #[test]
