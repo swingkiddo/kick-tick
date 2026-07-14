@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "name": "txoracle",
+    "version": "1.5.6",
+    "spec": "0.1.0"
+  },
+  "devnetAddress": "6pW64gN1s2uqjHkn1unFeEjAwJkPGHoppGvS715wyP2J",
+  "validateStatV3": {
+    "discriminator": [150, 37, 155, 89, 141, 190, 77, 203],
+    "args": ["StatValidationInputV3", "NDimensionalStrategy"],
+    "returns": "bool"
+  },
+  "errors": {
+    "LengthMismatch": 6075,
+    "InvalidMultiproof": 6076,
+    "MissingProofNode": 6077,
+    "InvalidProofPath": 6078
+  },
+  "source": "tx-on-chain examples/devnet/idl/txoracle.json at 5977673ca955c05967c57e659e6a6706ce481845"
+}

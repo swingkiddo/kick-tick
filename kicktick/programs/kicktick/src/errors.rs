@@ -117,6 +117,8 @@ pub enum KickTickError {
     InvalidSettlementMethod,
     #[msg("CPI call to txoracle failed")]
     CpiFailed,
+    #[msg("TxOracle rejected the authenticated V3 multiproof")]
+    InvalidOracleMultiproof,
     #[msg("Stat key mapping not found for market type")]
     StatKeyMappingNotFound,
     #[msg("Proof sequence not provided")]

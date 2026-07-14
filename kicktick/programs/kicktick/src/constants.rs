@@ -54,3 +54,10 @@ pub const MILLISECONDS_PER_DAY: i64 = 86_400_000;
 
 // validate_stat CPI discriminator
 pub const VALIDATE_STAT_DISCRIMINATOR: [u8; 8] = [107, 197, 232, 90, 191, 136, 105, 185];
+// TxOracle IDL 1.5.6 validate_stat_v3 CPI discriminator.
+pub const VALIDATE_STAT_V3_DISCRIMINATOR: [u8; 8] = [150, 37, 155, 89, 141, 190, 77, 203];
+pub const TXORACLE_IDL_VERSION: &str = "1.5.6";
+pub const TXORACLE_LENGTH_MISMATCH: u32 = 6075;
+pub const TXORACLE_INVALID_MULTIPROOF: u32 = 6076;
+pub const TXORACLE_MISSING_PROOF_NODE: u32 = 6077;
+pub const TXORACLE_INVALID_PROOF_PATH: u32 = 6078;
