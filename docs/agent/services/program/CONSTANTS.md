@@ -8,6 +8,7 @@ related_to:
   - program-instructions
   - program-architecture
   - integration-environment
+  - program-resolution-predicates
 tags: [constants, seeds, enums, errors, StatKey]
 ---
 
@@ -81,19 +82,16 @@ compatibility with older round terminology; current markets do not close on a
 fixed pre-deadline lock timer. They lock when the outcome becomes determinable
 or after the deadline.
 
-## Period constants
+## Canonical period model
 
-| Constant | Value |
-|---|---:|
-| `PERIOD_H1` | 0 |
-| `PERIOD_H2` | 1000 |
-| `PERIOD_ET1` | 2000 |
-| `PERIOD_ET2` | 3000 |
-| `PERIOD_PE` | 5000 |
+TxLINE encodes stat keys as `period prefix + base key`. The canonical prefixes
+used by current KickTick markets are `0` for cumulative `Total` and `6000` for
+penalty shootout (`PE`). Ordinary markets keep `Total` keys across H1, H2, and
+extra time; current match phase does not select their key or period.
 
-These values are the current code values. `PERIOD_H1 = 0` is retained as the
-program's full-match/default period representation; do not silently substitute
-the values from external TxLINE documentation.
+The Rust constants still use an obsolete prefix table. That known Phase 3 gap
+must not be treated as the canonical model. See `program/PREDICATES.md` for the
+normative mapping and compatibility rules.
 
 ## Stat keys used by the program
 
@@ -107,8 +105,10 @@ the values from external TxLINE documentation.
 | `STATKEY_P2_RC` | 6 | Participant 2 red cards |
 | `STATKEY_P1_CORNERS` | 7 | Participant 1 corners |
 | `STATKEY_P2_CORNERS` | 8 | Participant 2 corners |
-| `STATKEY_P1_PE` | 5001 | Participant 1 penalty shootout goals |
-| `STATKEY_P2_PE` | 5002 | Participant 2 penalty shootout goals |
+| `STATKEY_P1_PE` | 6001 | Participant 1 penalty shootout goals |
+| `STATKEY_P2_PE` | 6002 | Participant 2 penalty shootout goals |
 
-The exact stat/predicate mapping is implemented in the oracle settlement
-handler and must be kept aligned with its `ValidateStatArgs` construction.
+This table is the canonical target mapping. The current Rust constants still
+contain `5001`/`5002`; those keys mean ET2 under the current TxLINE model and
+must not be used for new settlement. The exact predicate and sequence contract
+is specified once in `program/PREDICATES.md`.

@@ -8,6 +8,7 @@ related_to:
   - program-architecture
   - program-instructions
   - program-constants
+  - program-resolution-predicates
 tags: [program, overview, PDA]
 ---
 
@@ -75,6 +76,11 @@ Full details: `program/ARCHITECTURE.md`
 - **Payout:** `claim` → one-shot winning or voided share payout from the MarketVault to the UserVault after all order locks are released; the claimed Position remains on-chain.
 - **Cleanup:** `cleanup_position` closes a claimed, fully released Position to its owner; `close_market_vault` clears the finished market vault.
 
+The canonical baseline, stat-key, period, participant, outcome, timeout, and
+TxLINE sequence rules for every public market type are defined in
+`program/PREDICATES.md`. Service-specific documentation must not redefine
+those predicates.
+
 ### Market Types
 
 **On-chain (CPI validate_stat):**
@@ -124,6 +130,7 @@ kicktick/programs/kicktick/src/
 ## Related Docs
 
 - `program/ARCHITECTURE.md` — full PDA account model
+- `program/PREDICATES.md` — canonical sequence-bound resolution predicates
 - `program/INVARIANTS.md` — security, accounting, lifecycle, and oracle invariants
 - `program/MIGRATION.md` — accepted fresh-deployment and account-layout strategy
 - `program/BUILD.md` — build, test, debug

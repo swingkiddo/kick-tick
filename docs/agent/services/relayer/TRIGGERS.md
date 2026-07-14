@@ -9,10 +9,15 @@ depends_on:
 related_to:
   - relayer-settlement
   - program-instructions
+  - program-resolution-predicates
 tags: [triggers, rules, markets, events, cron]
 ---
 
 # Market Trigger Rules
+
+The authoritative baseline, predicate, outcome, and sequence mapping for every
+market type is `../program/PREDICATES.md`. This document defines when the
+relayer emits lifecycle commands; it does not override that settlement model.
 
 ## Overview
 
@@ -68,7 +73,7 @@ OPEN → LOCKED → RESOLVED_PENDING → RESOLVED
 ```typescript
 handleGoal(event, fixtureId, matchState, actions):
   // if NextGoalSide market open:
-  //   lock immediately, then resolve (home=Yes, away=No)
+  //   lock immediately, then resolve participant 1 / participant 2
   // open new NextGoalSide market after the event
 ```
 
@@ -76,7 +81,7 @@ handleGoal(event, fixtureId, matchState, actions):
 
 ```typescript
 handleCorner(event, fixtureId, matchState, actions):
-  // if NextCorner market open → lock immediately, then resolve (home=Yes, away=No)
+  // if NextCorner market open → lock immediately, then resolve participant 1 / participant 2
   // open new NextCorner market
 ```
 
@@ -84,7 +89,7 @@ handleCorner(event, fixtureId, matchState, actions):
 
 ```typescript
 handleYellowCard(event, fixtureId, matchState, actions):
-  // if NextYellowCard market open → lock immediately, then resolve (home=Yes, away=No)
+  // if NextYellowCard market open → lock immediately, then resolve participant 1 / participant 2
   // open new NextYellowCard market
 ```
 
@@ -192,9 +197,9 @@ checkTimeouts(fixtureId):
     if market expired (now >= expiresAt):
       lock_market(reason="deadline")
       if market requires oracle proof:
-        resolve_market_onchain(seq=last_proof_ready_sequence)
+        resolve_market_onchain(seq=persisted_deadline_boundary_sequence)
       else:
-        resolve_market_offchain(No)
+        void_market_if_correlated_terminal_event_is_unrecoverable
     if market is resolved pending and confirmation is allowed:
       confirm_market
 ```
@@ -205,8 +210,18 @@ checkTimeouts(fixtureId):
 
 On `FullTime`, `FinishedAfterExtraTime`, `FinishedAfterPenaltyShootout`:
 
-1. Settle any open `RedCardInMatch` → No (no red card in remaining time)
-2. Settle all remaining open markets → No (event didn't happen)
+1. Bind open oracle markets to the persisted terminal boundary sequence.
+2. Resolve negative outcomes only when the canonical boundary predicate is
+   proved; void off-chain markets whose determining event is unrecoverable.
 3. Stop cron windows
 
-The settlement sequence is the upstream TxLINE score sequence, not the local market sequence. If TxLINE has not produced a proof for that sequence, the crank retries only the proof-not-ready case.
+The settlement sequence is the upstream TxLINE score sequence, not the local
+market sequence. Event paths use the exact determining-event sequence. Timeout
+paths use the already selected and persisted deadline-boundary sequence from
+`../program/PREDICATES.md`; they never substitute a later latest proof. If the
+exact proof is not ready, the crank keeps the action blocked/retryable without
+advancing its cursor.
+
+The current trigger implementation still synthesizes `No` for off-chain
+timeouts and uses the last seen sequence. Those are documented Phase 3 gaps,
+not the policy described by this lifecycle specification.

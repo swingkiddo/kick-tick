@@ -9,10 +9,16 @@ depends_on:
 related_to:
   - program-instructions
   - integration-data-flow
+  - program-resolution-predicates
 tags: [settlement, proof, crank, CPI, transaction]
 ---
 
 # Proof Gathering & Settlement Crank
+
+`../program/PREDICATES.md` is the single source of truth for baseline,
+stat-key, period, participant, outcome, timeout, and sequence semantics. The
+settlement pipeline below must transport and enforce that contract without
+inventing a service-local mapping.
 
 This document covers the transition from trading to market resolution. A market
 is kept open while its outcome is uncertain. When an SSE event makes the
@@ -100,12 +106,17 @@ crank.executeTriggerActions([...])
 
 ### Binary markets
 
-`GoalInWindow`, `CornerInWindow`, `YellowCardInWindow`, and `RedCardInMatch` resolve from one proof path and a threshold check (`value > 0`).
+`GoalInWindow`, `CornerInWindow`, `YellowCardInWindow`, and `RedCardInMatch`
+resolve from both participant leaves: the sum of deltas from the two opening
+baselines determines `Yes` or `No`. Proving only participant 1 is not
+equivalent and is a known implementation gap.
 
 ### Ternary markets
 
-`NextGoalSide`, `NextCorner`, `NextYellowCard`, and `PenaltyShootoutShot` resolve from two participant proof paths.
-The relayer combines the two paths with `op: Add` so `statA + statB > 0` determines the winner.
+`NextGoalSide`, `NextCorner`, `NextYellowCard`, and `PenaltyShootoutShot`
+resolve from both participant leaves at one selected sequence. The event's
+participant and the leaf deltas determine participant 1, participant 2, or no
+event/no score. An `Add` predicate alone cannot identify the winning side.
 
 ### Off-chain outcomes
 
@@ -135,18 +146,14 @@ interface SettleProofArgs {
 }
 ```
 
-### StatKey Mapping
+### Stat-key and period mapping
 
-| Market Type | statKey(s) | Period |
-|-------------|------------|--------|
-| NextGoalSide | 1 (home goals), 2 (away goals) | H1 (0) |
-| GoalInWindow | 1 (home goals) | H1 (0) |
-| NextCorner | 7 (home corners), 8 (away corners) | H1 (0) |
-| CornerInWindow | 7 (home corners) | H1 (0) |
-| NextYellowCard | 3 (home YC), 4 (away YC) | H1 (0) |
-| YellowCardInWindow | 3 (home YC) | H1 (0) |
-| RedCardInMatch | 5 (home RC) | H1 (0) |
-| PenaltyShootoutShot | 5001 (home PE goals), 5002 (away PE goals) | PE (5000) |
+Use the one complete market matrix in `../program/PREDICATES.md`. Ordinary
+markets use both participant cumulative `Total` leaves with keys `1` through
+`8`; `PenaltyShootoutShot` uses PE `6001`/`6002`. The API-returned
+`ScoreStat { key, value, period }` is forwarded unchanged and then checked
+against that model. A match phase must not rewrite a cumulative market's key or
+period.
 
 ---
 
@@ -256,3 +263,5 @@ Config has `finality_delay = 0`, so confirmation is immediate after resolution.
 - The relayer does not yet reject every order using on-chain `UserAccount` balance and `Position` state before local matching.
 - Error-text classification is not a substitute for Solana signature reconciliation.
 - A timeout action must carry a proof-ready upstream sequence; a missing sequence must be treated as a blocked action, not settled with an arbitrary proof.
+- Resolution sequence and proof identity are not yet durably stored with every
+  lifecycle intent; restart-safe cursor persistence remains a Phase 3 gap.

@@ -50,6 +50,7 @@ docs/agent/
 │   │   ├── ARCHITECTURE.md        ← account model, PDA seeds, state
 │   │   ├── INSTRUCTIONS.md        ← 23 instructions: accounts, args, logic
 │   │   ├── CONSTANTS.md           ← seeds, enums, config, errors, StatKey
+│   │   ├── PREDICATES.md          ← canonical baseline, outcome, and sequence rules
 │   │   ├── INVARIANTS.md          ← security, accounting, threat models, test IDs
 │   │   ├── MIGRATION.md           ← account versions, lengths, IDL and deployment strategy
 │   │   ├── BUILD.md               ← build, test, debug

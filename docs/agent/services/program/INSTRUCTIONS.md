@@ -9,6 +9,7 @@ depends_on:
 related_to:
   - program-build
   - integration-data-flow
+  - program-resolution-predicates
 tags: [instructions, CPI, settlement, clob, market]
 ---
 
@@ -151,10 +152,18 @@ caller supplies the proof accounts and `ValidateStatArgs`. The instruction
 checks the market's captured oracle context and moves the market to
 `ResolvedPending` when the predicate succeeds.
 
+The instruction and its callers must implement the canonical per-market rules
+in `program/PREDICATES.md`: unmodified API leaves, cumulative Total baselines
+for ordinary markets, PE `6001`/`6002` for shootout markets, both participant
+leaves where the predicate covers either side, and the exact determining or
+deadline-boundary TxLINE sequence.
+
 ### `resolve_market_offchain`
 
 Relayer-only resolution for `PenaltyShot` and `VARCheck`. It accepts a zero-
 based winner outcome index and moves the market to `ResolvedPending`.
+The relayer must derive that index from the correlated event and sequence in
+`program/PREDICATES.md`; a timeout is not permission to synthesize `No`.
 
 ### `confirm_market`
 
