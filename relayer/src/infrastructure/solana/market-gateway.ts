@@ -7,6 +7,7 @@ import type { PdaFactory } from "./pda-factory";
 import type { AccountReader } from "./account-reader";
 import { AnchorClientError } from "./errors";
 import { anchorVariant, mapSettleProofArgs, type SettleProofArgs } from "./type-mapper";
+import { validateOraclePrerequisites } from "./oracle-prerequisites";
 
 export class MarketGateway {
   constructor(private readonly context: SolanaContext, private readonly pdas: PdaFactory, private readonly accounts: AccountReader) {}
@@ -26,7 +27,19 @@ export class MarketGateway {
     return this.context.send((this.context.program.methods as any).initMarket(new BN(fixtureId), { [anchorVariant(type)]: {} }, new BN(sequence), { participant: params.participant ?? 0, period: params.period ?? 0, baselineA: params.baselineA ?? 0, baselineB: params.baselineB ?? 0 }, new BN(deadline)).accountsStrict({ authority: this.context.walletPublicKey, config: this.pdas.config()[0], market, marketVault: this.pdas.marketVault(market)[0], collateralMint: this.context.config.collateralMint, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).transaction());
   }
   async lockMarket(address: string): Promise<string> { return this.context.send((this.context.program.methods as any).lockMarket().accountsStrict({ authority: this.context.walletPublicKey, config: this.pdas.config()[0], market: new PublicKey(address) }).transaction()); }
-  async resolveMarketWithProof(address: string, proof: SettleProofArgs): Promise<string> { return this.context.send((this.context.program.methods as any).resolveMarketWithProof(mapSettleProofArgs(proof)).accountsStrict({ relayer: this.context.walletPublicKey, config: this.pdas.config()[0], market: new PublicKey(address), dailyScoresMerkleRoots: this.pdas.dailyScoresRoots()[0], txoracleProgram: this.context.config.txoracleProgramId }).transaction(), 1_400_000); }
+  async resolveMarketWithProof(address: string, proof: SettleProofArgs): Promise<string> {
+    const onchainConfig = await this.accounts.fetchConfig();
+    const effectiveTxoracleProgramId = new PublicKey(
+      onchainConfig.txoracleProgramId ?? onchainConfig.txoracle_program_id,
+    );
+    const dailyScoresMerkleRoots = await validateOraclePrerequisites(
+      this.context.connection,
+      this.context.config.network,
+      effectiveTxoracleProgramId,
+      proof.ts,
+    );
+    return this.context.send((this.context.program.methods as any).resolveMarketWithProof(mapSettleProofArgs(proof)).accountsStrict({ relayer: this.context.walletPublicKey, config: this.pdas.config()[0], market: new PublicKey(address), dailyScoresMerkleRoots, txoracleProgram: effectiveTxoracleProgramId }).transaction(), 1_400_000);
+  }
   async resolveMarketOffchain(address: string, winner: number): Promise<string> { return this.context.send((this.context.program.methods as any).resolveMarketOffchain(winner).accountsStrict({ relayer: this.context.walletPublicKey, config: this.pdas.config()[0], market: new PublicKey(address) }).transaction()); }
   async confirmMarket(address: string): Promise<string> { return this.context.send((this.context.program.methods as any).confirmMarket().accountsStrict({ config: this.pdas.config()[0], market: new PublicKey(address) }).transaction()); }
 }

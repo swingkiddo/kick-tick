@@ -69,12 +69,15 @@ constants, the relayer IDL address, and any `KICKTICK_PROGRAM_ID` override.
 
 For `resolve_market_with_proof` failures:
 
-1. Confirm the TxOracle program and `daily_scores_merkle_roots` PDA exist.
+1. Confirm the effective TxOracle program exists on the selected cluster and
+   the timestamp-derived `["daily_scores_roots", epoch_day_u16_le]` account
+   exists and is owned by that program.
 2. Confirm that the TxLINE sequence is a processed score sequence, not merely
    the latest SSE message ID.
-3. Confirm the proof's stat key, period, fixture summary, and market's captured
-   `MarketParams` agree.
-4. Inspect `ProofNotReadyError` and retry logs in the relayer container.
+3. Confirm both returned proof leaves, their keys and periods, fixture summary,
+   and the market's captured `MarketParams` agree.
+4. Use the logged `upstreamPayloadDigest` to correlate the exact proof payload,
+   then inspect `ProofNotReadyError` and retry logs in the relayer container.
 
 The CPI diagnostic is run inside the relayer container:
 

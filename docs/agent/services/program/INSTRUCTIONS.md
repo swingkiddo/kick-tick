@@ -24,8 +24,9 @@ claim operations.
 ### `init_config`
 
 Creates the one-per-program Config PDA. The signer becomes `admin` and is also
-the initial `relayer`. The instruction derives the TxOracle daily scores roots
-PDA and stores the configured oracle program ID.
+the initial `relayer`. It stores the configured oracle program ID. The retained
+`daily_scores_merkle_roots` field is a legacy layout field; settlement derives
+the timestamp-bound daily roots address from the effective oracle program ID.
 
 ### `init_match`
 

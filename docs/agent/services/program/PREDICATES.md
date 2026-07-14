@@ -93,19 +93,10 @@ right sequence; this trust boundary does not relax the selection rules above.
 This specification is normative; the current implementation is not yet fully
 compliant. The remaining Phase 3 work must address these known differences:
 
-- program and relayer constants still use obsolete phase prefixes and PE keys
-  `5001`/`5002` instead of canonical `6001`/`6002`;
-- market creation currently derives `period` from the live match phase instead
-  of retaining cumulative `Total` for ordinary markets;
-- the proof gatherer reconstructs parts of `ScoreStat` instead of forwarding
-  the API leaf unchanged;
-- binary cumulative predicates currently prove only the participant 1 leaf,
-  rather than `DA + DB`;
 - timeout selection uses the latest observed cursor and resolution cursors are
   not yet durably attached to lifecycle intents across restart;
 - the baseline cursor is not yet persisted with the captured baseline, and the
-  relayer currently describes `PenaltyShootoutShot` as binary while the program
-  exposes its participant 1 / participant 2 / no-score outcomes;
+  opening baseline is not yet bound to that cursor on-chain;
 - off-chain timeouts currently synthesize `No` rather than voiding when the
   determining event is missing;
 - exact-sequence API semantics and on-chain sequence authentication remain to

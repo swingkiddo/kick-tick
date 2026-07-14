@@ -84,10 +84,14 @@ TxLINE score sequence
   → confirm_market
 ```
 
-`daily_scores_merkle_roots` is the TxOracle PDA
-`["daily_scores_merkle_roots"]`. Proof sequence and market oracle parameters
-must remain separate: `market_seq` identifies the market, while the TxLINE
-sequence identifies the score record being proven.
+`daily_scores_merkle_roots` is the legacy TxOracle instruction account name.
+Its address is derived from `["daily_scores_roots", epoch_day_u16_le]`, where
+the epoch day comes from the proof batch's authenticated minimum timestamp.
+The relayer checks the selected cluster, effective TxOracle program, account
+owner, and root-account presence before submission; the program repeats the
+address and owner checks from `Config`. Proof sequence and market oracle
+parameters must remain separate: `market_seq` identifies the market, while the
+TxLINE sequence identifies the score record being proven.
 
 ## 6. CLOB settlement flow
 

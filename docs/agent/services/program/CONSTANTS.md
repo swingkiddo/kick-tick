@@ -89,9 +89,9 @@ used by current KickTick markets are `0` for cumulative `Total` and `6000` for
 penalty shootout (`PE`). Ordinary markets keep `Total` keys across H1, H2, and
 extra time; current match phase does not select their key or period.
 
-The Rust constants still use an obsolete prefix table. That known Phase 3 gap
-must not be treated as the canonical model. See `program/PREDICATES.md` for the
-normative mapping and compatibility rules.
+The full prefix table remains available for future period-specific markets,
+but current ordinary markets use cumulative `Total`; only shootout markets use
+the `PE` namespace. See `program/PREDICATES.md` for the normative mapping.
 
 ## Stat keys used by the program
 
@@ -108,7 +108,5 @@ normative mapping and compatibility rules.
 | `STATKEY_P1_PE` | 6001 | Participant 1 penalty shootout goals |
 | `STATKEY_P2_PE` | 6002 | Participant 2 penalty shootout goals |
 
-This table is the canonical target mapping. The current Rust constants still
-contain `5001`/`5002`; those keys mean ET2 under the current TxLINE model and
-must not be used for new settlement. The exact predicate and sequence contract
-is specified once in `program/PREDICATES.md`.
+This is the mapping enforced by the program and relayer. The exact predicate
+and sequence contract is specified once in `program/PREDICATES.md`.

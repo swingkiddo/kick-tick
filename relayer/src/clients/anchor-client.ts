@@ -35,16 +35,16 @@ export class AnchorClient {
   get programId(): PublicKey { return this.context.programId; }
   get walletPublicKey(): PublicKey { return this.context.walletPublicKey; }
 
-  static deriveConfigPda(programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId, programId).config(); }
-  static deriveMatchPda(fixtureId: number, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId, programId).match(fixtureId); }
-  static deriveMarketPda(fixtureId: bigint, type: number, sequence: bigint, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId, programId).market(fixtureId, type, sequence); }
-  static deriveMarketVaultPda(market: PublicKey, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId, programId).marketVault(market); }
-  static deriveUserAccountPda(owner: PublicKey, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId, programId).userAccount(owner); }
-  static deriveUserVaultPda(owner: PublicKey, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId, programId).userVault(owner); }
-  static derivePositionPda(market: PublicKey, owner: PublicKey, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId, programId).position(market, owner); }
-  static deriveOrderPda(owner: PublicKey, nonce: bigint, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId, programId).order(owner, nonce); }
-  static deriveDailyScoresRootsPda(programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId, programId).dailyScoresRoots(); }
-  static marketTypeIndex(type: MarketType): number { return new PdaFactory(PublicKey.default, PublicKey.default).marketTypeIndex(type); }
+  static deriveConfigPda(programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId).config(); }
+  static deriveMatchPda(fixtureId: number, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId).match(fixtureId); }
+  static deriveMarketPda(fixtureId: bigint, type: number, sequence: bigint, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId).market(fixtureId, type, sequence); }
+  static deriveMarketVaultPda(market: PublicKey, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId).marketVault(market); }
+  static deriveUserAccountPda(owner: PublicKey, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId).userAccount(owner); }
+  static deriveUserVaultPda(owner: PublicKey, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId).userVault(owner); }
+  static derivePositionPda(market: PublicKey, owner: PublicKey, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId).position(market, owner); }
+  static deriveOrderPda(owner: PublicKey, nonce: bigint, programId: PublicKey): [PublicKey, number] { return new PdaFactory(programId).order(owner, nonce); }
+  static deriveDailyScoresRootsPda(txoracleProgramId: PublicKey, proofTimestampMs: number): PublicKey { return new PdaFactory(PublicKey.default, txoracleProgramId).dailyScoresRoots(proofTimestampMs); }
+  static marketTypeIndex(type: MarketType): number { return new PdaFactory(PublicKey.default).marketTypeIndex(type); }
 
   initConfig(): Promise<string> { return this.markets.initConfig(); }
   initMatch(fixtureId: number, home: string, away: string): Promise<{ sig: string; matchPda: PublicKey; vaultPda: PublicKey }> { return this.markets.initMatch(fixtureId, home, away); }

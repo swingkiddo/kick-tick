@@ -41,6 +41,15 @@ describe("Position layout and active-order reconciliation", () => {
   it("reports local and on-chain active-order count mismatches", async () => {
     const store = new ClobStore(":memory:");
     try {
+      store.upsertMarket({
+        market: "market-1",
+        fixture_id: "1",
+        market_type: "GoalInWindow",
+        market_seq: "1",
+        outcome_count: 2,
+        expires_at: 2_000_000_000,
+        state: "OPEN",
+      });
       store.insertOrder(order("one"));
       const recovery = new ClobRecovery(store, new MatchingEngine(store));
 

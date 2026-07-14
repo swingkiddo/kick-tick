@@ -40,7 +40,10 @@ Config
 `finality_delay` is retained for compatibility with the Config PDA already
 initialized on devnet. The current initialization sets it to `0`. Collateral
 configuration is immutable after initialization and is used by every token
-vault constraint.
+operation and enforced by every user/market vault constraint.
+`daily_scores_merkle_roots` is likewise retained for account-layout
+compatibility; proof settlement derives the per-day roots PDA from
+`txoracle_program_id` and the authenticated proof timestamp.
 
 ## Match PDA
 

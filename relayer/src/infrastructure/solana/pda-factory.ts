@@ -2,6 +2,7 @@ import { BN } from "@anchor-lang/core";
 import { PublicKey } from "@solana/web3.js";
 import { u64ToLeBytes } from "../../domain/ids";
 import { MarketType } from "../../domain/markets";
+import { deriveDailyScoresRootsPda } from "./oracle-prerequisites";
 
 const MARKET_TYPES: readonly MarketType[] = [
   MarketType.NextGoalSide, MarketType.GoalInWindow,
@@ -12,7 +13,7 @@ const MARKET_TYPES: readonly MarketType[] = [
 ];
 
 export class PdaFactory {
-  constructor(readonly programId: PublicKey, readonly txoracleProgramId: PublicKey) {}
+  constructor(readonly programId: PublicKey, private readonly txoracleProgramId?: PublicKey) {}
 
   marketTypeIndex(type: MarketType): number { return MARKET_TYPES.indexOf(type); }
   config(): [PublicKey, number] { return PublicKey.findProgramAddressSync([Buffer.from("config")], this.programId); }
@@ -26,5 +27,10 @@ export class PdaFactory {
   userVault(owner: PublicKey): [PublicKey, number] { return PublicKey.findProgramAddressSync([Buffer.from("user_vault"), owner.toBuffer()], this.programId); }
   position(market: PublicKey, owner: PublicKey): [PublicKey, number] { return PublicKey.findProgramAddressSync([Buffer.from("position"), market.toBuffer(), owner.toBuffer()], this.programId); }
   order(owner: PublicKey, nonce: bigint): [PublicKey, number] { return PublicKey.findProgramAddressSync([Buffer.from("order"), owner.toBuffer(), new BN(nonce.toString()).toArrayLike(Buffer, "le", 8)], this.programId); }
-  dailyScoresRoots(): [PublicKey, number] { return PublicKey.findProgramAddressSync([Buffer.from("daily_scores_merkle_roots")], this.txoracleProgramId); }
+  dailyScoresRoots(proofTimestampMs: number): PublicKey {
+    if (!this.txoracleProgramId) {
+      throw new Error("TxOracle program ID is required to derive daily scores roots");
+    }
+    return deriveDailyScoresRootsPda(this.txoracleProgramId, proofTimestampMs);
+  }
 }

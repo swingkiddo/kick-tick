@@ -87,11 +87,12 @@ crank.executeTriggerActions([...])
   ├── confirm every Order PDA is absent before publishing CANCELLED
   │
   ├── proof-gatherer.getStatKeysForMarket(marketType)
-  │     returns the stat key(s) needed for the market
+  │     returns both canonical participant key/period pairs
   │
-  ├── proof-gatherer.gatherProof(fixtureId, seq, statKey, period)
-  │     └── txline-client.getStatValidation(fixtureId, seq, statKey)
-  │           └── GET /stat-validation → StatValidationResult
+  ├── proof-gatherer.gatherProof(fixtureId, seq, expectedLeaves)
+  │     └── txline-client.getStatValidation(fixtureId, seq, statKey, statKey2)
+  │           └── raw GET /stat-validation → two authenticated ScoreStat leaves
+  │                 (the pinned SDK's legacy value/time mapper is bypassed)
   │
   ├── assemble proof args and predicate
   │
@@ -109,7 +110,8 @@ crank.executeTriggerActions([...])
 `GoalInWindow`, `CornerInWindow`, `YellowCardInWindow`, and `RedCardInMatch`
 resolve from both participant leaves: the sum of deltas from the two opening
 baselines determines `Yes` or `No`. Proving only participant 1 is not
-equivalent and is a known implementation gap.
+equivalent; the relayer and program therefore require both leaves and use an
+`Add` predicate against the sum of the two opening baselines.
 
 ### Ternary markets
 

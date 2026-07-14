@@ -45,7 +45,7 @@ describe("MarketActionExecutor", () => {
 
     const market = store.listMarkets()[0];
     expect(market.state).to.equal("RESOLVED_PENDING");
-    expect(store.listMarketActions(["CONFIRMED"])).to.have.length(1);
+    expect(store.listMarketActions(["CONFIRMED"]).map((record) => record.action_type)).to.deep.equal(["OPEN", "RESOLVE_ONCHAIN"]);
     expect(calls.map((call) => call.type)).to.deep.equal(["open_market", "resolve_market_onchain"]);
   });
 
