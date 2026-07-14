@@ -159,6 +159,8 @@ pub enum KickTickError {
     InvalidTokenAccount,
     #[msg("Token vault balance does not match its collateral ledger")]
     CollateralCustodyMismatch,
+    #[msg("Market vault balance does not cover its collateral liability")]
+    CollateralLiabilityMismatch,
     #[msg("Token vault must be empty before it can be closed")]
     NonZeroVaultBalance,
     #[msg("Terminal void dust can only be swept after all positions are finalized")]

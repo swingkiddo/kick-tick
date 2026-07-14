@@ -67,6 +67,10 @@ npm test
   binary settlement, share trades, positions, volume, and fill sequence. Run it
   explicitly with `npm run test:standalone` inside the contracts container; it
   is excluded from the default `npm test` command.
+- `tests/accounting-model.ts` covers randomized ledger, vault, order, share,
+  claim, and terminal transitions. It also transfers unsolicited collateral
+  directly into user and market vaults and verifies that the surplus is never
+  credited to a user ledger or `Market.collateral`.
 
 ### Adding Tests for New Market Types
 

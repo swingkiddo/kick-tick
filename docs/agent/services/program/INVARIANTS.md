@@ -57,8 +57,11 @@ larger than the vault.
 Required verification: assert the inequality after deposit, withdrawal, order
 creation, partial/full fill, cancellation, expiry, split, merge, and claim.
 
-Current enforcement: withdrawal validates the relationship. Equivalent custody
-assertions are not yet centralized around every collateral transfer.
+Current enforcement: `validate_user_custody` is the shared precondition for
+every user-collateral path. Deposit, withdrawal, split, merge, complete-set
+fills, share trades, and claims also assert the exact ledger/vault delta after
+the token transfer. Unsolicited vault surplus remains uncredited and cannot be
+spent.
 
 ### KT-INV-ORDER-001 — Every BUY reserve has one exact owner and obligation
 
@@ -209,6 +212,14 @@ Terminal cleanup may transfer the unaccounted surplus only after
 `open_positions == 0`; `close_market_vault` performs that sweep and closes the
 vault atomically. Unsolicited transfers therefore cannot block cleanup.
 
+Current enforcement: `validate_market_liability` is the shared precondition
+for split, merge, complete-set settlement, claim, terminal dust sweep, and
+market-vault close. Liability-changing operations assert exact
+`Market.collateral` and `MarketVault.amount` deltas. Terminal cleanup separately
+asserts that the full vault balance, including unaccounted surplus, was
+transferred while the remaining liability and vault balance both became zero.
+Custody and liability failures use distinct program errors.
+
 ### KT-INV-CLAIM-001 — Claims cannot exceed complete-set backing
 
 Resolved and voided payouts may distribute no more than the remaining
@@ -232,9 +243,10 @@ claims, zero payout, odd void quantities, maximum rounding remainder,
 unsolicited deposits, and terminal sweep.
 
 Current enforcement: claims require zero active orders and zero locked shares,
-subtract payouts with checked arithmetic, and mark the Position claimed without
-closing it. Zero-payout positions follow the same one-shot claim lifecycle. A
-terminal dust policy remains a gap.
+subtract payouts with checked arithmetic, assert the exact liability/vault and
+user-ledger/vault deltas, and mark the Position claimed without closing it.
+Zero-payout positions follow the same one-shot claim lifecycle. Terminal dust
+is swept only after all positions are finalized, including unsolicited surplus.
 
 ## Sequencing and lifecycle invariants
 

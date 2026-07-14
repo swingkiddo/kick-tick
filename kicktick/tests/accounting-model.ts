@@ -1,6 +1,7 @@
 import * as anchor from '@anchor-lang/core';
 import { Program } from '@anchor-lang/core';
 import { Keypair, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from '@solana/web3.js';
+import { transfer } from '@solana/spl-token';
 import { assert } from 'chai';
 
 import { Kicktick } from '../target/types/kicktick';
@@ -777,6 +778,25 @@ describe('KT-INV model-based accounting', () => {
   it('replays randomized collateral, order, fill, CTF, and terminal paths', async () => {
     const allUsers = [...users.values()];
     for (const user of allUsers) await deposit(user, BigInt(rng.pick([18_000, 20_000, 22_000])));
+
+    const surplusUser = allUsers[0];
+    const userSurplus = 37n;
+    await transfer(
+      provider.connection,
+      surplusUser.wallet,
+      surplusUser.source,
+      findUserVaultPda(surplusUser.wallet.publicKey, program.programId),
+      surplusUser.wallet,
+      userSurplus,
+    );
+    surplusUser.vault += userSurplus;
+    await assertAll('unsolicited user-vault surplus is not credited');
+    assert.equal(
+      (surplusUser.vault - surplusUser.available - surplusUser.reserved).toString(),
+      userSurplus.toString(),
+      'unsolicited user surplus remains outside the ledger',
+    );
+
     for (let index = 0; index < 4; index += 1) {
       const user = rng.pick(allUsers);
       const amount = BigInt(rng.pick([100, 200, 300]));
@@ -785,6 +805,19 @@ describe('KT-INV model-based accounting', () => {
     }
 
     const main = await createMarket(1);
+    const marketSurplus = 41n;
+    await transfer(
+      provider.connection,
+      surplusUser.wallet,
+      surplusUser.source,
+      main.vaultKey,
+      surplusUser.wallet,
+      marketSurplus,
+    );
+    main.vault += marketSurplus;
+    await assertAll('unsolicited market-vault surplus is not collateral');
+    assert.equal(main.collateral.toString(), '0', 'unsolicited market surplus creates no liability');
+
     const seller = rng.pick(allUsers);
     await split(main, seller, 1_000n);
     await merge(main, seller, BigInt(rng.pick([100, 200, 300])));
@@ -840,5 +873,10 @@ describe('KT-INV model-based accounting', () => {
     assert.isAtLeast(actionLog.length, 25, `seed=${seed} action coverage`);
     assert.equal(main.openPositions, 0n, 'void cleanup completed');
     assert.equal(resolved.openPositions, 0n, 'resolved cleanup completed');
+    assert.equal(
+      (surplusUser.vault - surplusUser.available - surplusUser.reserved).toString(),
+      userSurplus.toString(),
+      'user surplus remains uncredited across collateral operations',
+    );
   });
 });

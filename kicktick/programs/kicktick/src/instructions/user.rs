@@ -64,10 +64,16 @@ pub fn deposit_handler(ctx: Context<Deposit>, amount: u64) -> Result<()> {
     require!(amount > 0, KickTickError::ZeroAmount);
     validate_collateral(&ctx.accounts.config, &ctx.accounts.collateral_mint, ctx.accounts.token_program.key())?;
     validate_user_vault(&ctx.accounts.config, &ctx.accounts.user_vault, ctx.accounts.user_account.key())?;
+    validate_user_custody(&ctx.accounts.user_account, &ctx.accounts.user_vault)?;
+    let ledger_before = ctx.accounts.user_account.available_balance.checked_add(ctx.accounts.user_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    let vault_before = ctx.accounts.user_vault.amount;
     transfer_checked(ctx.accounts.token_program.to_account_info(), ctx.accounts.user_source.to_account_info(),
         ctx.accounts.collateral_mint.to_account_info(), ctx.accounts.user_vault.to_account_info(),
         ctx.accounts.user.to_account_info(), amount, ctx.accounts.config.collateral_decimals, None)?;
     ctx.accounts.user_account.available_balance = ctx.accounts.user_account.available_balance.checked_add(amount).ok_or(KickTickError::Overflow)?;
+    ctx.accounts.user_vault.reload()?;
+    let ledger_after = ctx.accounts.user_account.available_balance.checked_add(ctx.accounts.user_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    assert_user_custody_delta(ledger_before, vault_before, ledger_after, ctx.accounts.user_vault.amount, amount, true)?;
     Ok(())
 }
 
@@ -76,11 +82,16 @@ pub fn withdraw_handler(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
     require!(ctx.accounts.user_account.available_balance >= amount, KickTickError::InsufficientBalance);
     validate_collateral(&ctx.accounts.config, &ctx.accounts.collateral_mint, ctx.accounts.token_program.key())?;
     validate_user_custody(&ctx.accounts.user_account, &ctx.accounts.user_vault)?;
+    let ledger_before = ctx.accounts.user_account.available_balance.checked_add(ctx.accounts.user_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    let vault_before = ctx.accounts.user_vault.amount;
     let owner = ctx.accounts.user.key(); let bump = [ctx.accounts.user_account.bump];
     let seeds: &[&[u8]] = &[SEED_USER, owner.as_ref(), &bump];
     transfer_checked(ctx.accounts.token_program.to_account_info(), ctx.accounts.user_vault.to_account_info(),
         ctx.accounts.collateral_mint.to_account_info(), ctx.accounts.user_destination.to_account_info(),
         ctx.accounts.user_account.to_account_info(), amount, ctx.accounts.config.collateral_decimals, Some(&[seeds]))?;
     ctx.accounts.user_account.available_balance = ctx.accounts.user_account.available_balance.checked_sub(amount).ok_or(KickTickError::Overflow)?;
+    ctx.accounts.user_vault.reload()?;
+    let ledger_after = ctx.accounts.user_account.available_balance.checked_add(ctx.accounts.user_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    assert_user_custody_delta(ledger_before, vault_before, ledger_after, ctx.accounts.user_vault.amount, amount, false)?;
     Ok(())
 }

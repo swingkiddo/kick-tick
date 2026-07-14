@@ -3,6 +3,7 @@ use anchor_spl::token::{self, CloseAccount, Mint, Token, TokenAccount};
 
 use crate::constants::*;
 use crate::errors::KickTickError;
+use crate::instructions::token::{assert_market_liability_delta, assert_terminal_market_sweep, assert_user_custody_delta, validate_market_liability, validate_market_liability_amounts, validate_user_custody};
 use crate::state::*;
 
 #[derive(Accounts)]
@@ -83,6 +84,12 @@ pub struct SweepTerminalDust<'info> {
 pub fn claim_handler(ctx: Context<Claim>) -> Result<()> {
     let market_authority = ctx.accounts.market.to_account_info();
     let market = &mut ctx.accounts.market;
+    validate_user_custody(&ctx.accounts.user_account, &ctx.accounts.user_vault)?;
+    validate_market_liability(market, &ctx.accounts.market_vault)?;
+    let user_ledger_before = ctx.accounts.user_account.available_balance.checked_add(ctx.accounts.user_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    let user_vault_before = ctx.accounts.user_vault.amount;
+    let market_liability_before = market.collateral;
+    let market_vault_before = ctx.accounts.market_vault.amount;
     require!(
         matches!(market.status, MarketStatus::Resolved | MarketStatus::Voided),
         KickTickError::MarketNotConfirmed
@@ -127,6 +134,11 @@ pub fn claim_handler(ctx: Context<Claim>) -> Result<()> {
             .ok_or(KickTickError::Overflow)?;
     }
     ctx.accounts.position.claimed = true;
+    ctx.accounts.user_vault.reload()?;
+    ctx.accounts.market_vault.reload()?;
+    let user_ledger_after = ctx.accounts.user_account.available_balance.checked_add(ctx.accounts.user_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    assert_user_custody_delta(user_ledger_before, user_vault_before, user_ledger_after, ctx.accounts.user_vault.amount, payout, true)?;
+    assert_market_liability_delta(market_liability_before, market_vault_before, market.collateral, ctx.accounts.market_vault.amount, payout, false)?;
     Ok(())
 }
 
@@ -171,6 +183,7 @@ fn validate_position_is_unlocked(position: &Position, outcome_count: u8) -> Resu
 }
 
 pub fn close_market_vault_handler(ctx: Context<CloseMarketVault>) -> Result<()> {
+    validate_market_liability(&ctx.accounts.market, &ctx.accounts.market_vault)?;
     require!(
         matches!(
             ctx.accounts.market.status,
@@ -194,6 +207,8 @@ pub fn close_market_vault_handler(ctx: Context<CloseMarketVault>) -> Result<()> 
     let bump = [ctx.accounts.market.bump];
     let seeds: &[&[u8]] = &[SEED_MARKET, &fixture, &market_type, &seq, &bump];
     if amount > 0 {
+        let liability_before = ctx.accounts.market.collateral;
+        let vault_before = ctx.accounts.market_vault.amount;
         transfer_market_balance(
             &ctx.accounts.market,
             ctx.accounts.market.to_account_info(),
@@ -205,6 +220,8 @@ pub fn close_market_vault_handler(ctx: Context<CloseMarketVault>) -> Result<()> 
             amount,
         )?;
         ctx.accounts.market.collateral = 0;
+        ctx.accounts.market_vault.reload()?;
+        assert_terminal_market_sweep(liability_before, vault_before, ctx.accounts.market.collateral, ctx.accounts.market_vault.amount, amount)?;
         emit!(crate::TerminalDustSwept {
             market: ctx.accounts.market.key(),
             recipient: ctx.accounts.dust_recipient.key(),
@@ -219,6 +236,7 @@ pub fn close_market_vault_handler(ctx: Context<CloseMarketVault>) -> Result<()> 
 
 pub fn sweep_terminal_dust_handler(ctx: Context<SweepTerminalDust>) -> Result<()> {
     let market = &mut ctx.accounts.market;
+    validate_market_liability(market, &ctx.accounts.market_vault)?;
     let amount = terminal_sweep_amount(
         market.status,
         market.open_positions,
@@ -227,6 +245,8 @@ pub fn sweep_terminal_dust_handler(ctx: Context<SweepTerminalDust>) -> Result<()
     )?;
 
     if amount > 0 {
+        let liability_before = market.collateral;
+        let vault_before = ctx.accounts.market_vault.amount;
         transfer_market_balance(
             market,
             market.to_account_info(),
@@ -238,6 +258,8 @@ pub fn sweep_terminal_dust_handler(ctx: Context<SweepTerminalDust>) -> Result<()
             amount,
         )?;
         market.collateral = 0;
+        ctx.accounts.market_vault.reload()?;
+        assert_terminal_market_sweep(liability_before, vault_before, market.collateral, ctx.accounts.market_vault.amount, amount)?;
     }
     emit!(crate::TerminalDustSwept {
         market: market.key(),
@@ -255,7 +277,7 @@ fn terminal_sweep_amount(
 ) -> Result<u64> {
     require!(matches!(status, MarketStatus::Resolved | MarketStatus::Voided), KickTickError::MarketNotTerminal);
     require!(open_positions == 0, KickTickError::DustNotTerminal);
-    require!(vault_amount >= collateral, KickTickError::CollateralCustodyMismatch);
+    validate_market_liability_amounts(collateral, vault_amount)?;
     Ok(vault_amount)
 }
 

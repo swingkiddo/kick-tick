@@ -3,6 +3,7 @@ use anchor_spl::token::{Mint, Token, TokenAccount};
 
 use crate::constants::*;
 use crate::errors::KickTickError;
+use crate::instructions::token::{assert_market_liability_delta, assert_user_custody_delta, validate_market_liability, validate_user_custody};
 use crate::state::*;
 
 #[derive(Accounts)]
@@ -60,6 +61,9 @@ pub fn settle_complete_set_handler<'info>(
     prices_bps: Vec<u16>,
     quantity: u64,
 ) -> Result<()> {
+    validate_market_liability(&ctx.accounts.market, &ctx.accounts.market_vault)?;
+    let market_liability_before = ctx.accounts.market.collateral;
+    let market_vault_before = ctx.accounts.market_vault.amount;
     check_fill(&ctx.accounts.market, fill_seq, quantity)?;
     let outcome_count = ctx.accounts.market.outcome_count as usize;
     require!(outcome_count == 2, KickTickError::BinaryMarketOnly);
@@ -99,7 +103,9 @@ pub fn settle_complete_set_handler<'info>(
         total_cost = total_cost.checked_add(cost).ok_or(KickTickError::Overflow)?;
     }
     require!(total_cost == quantity, KickTickError::Overflow);
-    record_complete_fill(&mut ctx.accounts.market, quantity)
+    record_complete_fill(&mut ctx.accounts.market, quantity)?;
+    ctx.accounts.market_vault.reload()?;
+    assert_market_liability_delta(market_liability_before, market_vault_before, ctx.accounts.market.collateral, ctx.accounts.market_vault.amount, quantity, true)
 }
 
 pub fn settle_share_trade_handler(
@@ -114,6 +120,13 @@ pub fn settle_share_trade_handler(
         KickTickError::InvalidAccountData
     );
     check_fill(&ctx.accounts.market, fill_seq, quantity)?;
+    validate_user_custody(&ctx.accounts.buyer_account, &ctx.accounts.buyer_vault)?;
+    validate_user_custody(&ctx.accounts.seller_account, &ctx.accounts.seller_vault)?;
+    let market_liability_before = ctx.accounts.market.collateral;
+    let buyer_ledger_before = ctx.accounts.buyer_account.available_balance.checked_add(ctx.accounts.buyer_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    let seller_ledger_before = ctx.accounts.seller_account.available_balance.checked_add(ctx.accounts.seller_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    let buyer_vault_before = ctx.accounts.buyer_vault.amount;
+    let seller_vault_before = ctx.accounts.seller_vault.amount;
     require!(ctx.accounts.market.outcome_count == 2, KickTickError::BinaryMarketOnly);
     check_price(price)?;
     require!(
@@ -177,6 +190,13 @@ pub fn settle_share_trade_handler(
         .fill_sequence
         .checked_add(1)
         .ok_or(KickTickError::Overflow)?;
+    ctx.accounts.buyer_vault.reload()?;
+    ctx.accounts.seller_vault.reload()?;
+    let buyer_ledger_after = ctx.accounts.buyer_account.available_balance.checked_add(ctx.accounts.buyer_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    let seller_ledger_after = ctx.accounts.seller_account.available_balance.checked_add(ctx.accounts.seller_account.reserved_balance).ok_or(KickTickError::Overflow)?;
+    assert_user_custody_delta(buyer_ledger_before, buyer_vault_before, buyer_ledger_after, ctx.accounts.buyer_vault.amount, cost, false)?;
+    assert_user_custody_delta(seller_ledger_before, seller_vault_before, seller_ledger_after, ctx.accounts.seller_vault.amount, cost, true)?;
+    require!(ctx.accounts.market.collateral == market_liability_before, KickTickError::CollateralLiabilityMismatch);
     Ok(())
 }
 
@@ -258,15 +278,17 @@ fn settle_remaining_participant<'info>(
     require_keys_eq!(*vault_info.owner, *token_program.key, KickTickError::InvalidCollateralTokenProgram);
 
     let mut user = Account::<UserAccount>::try_from(user_info)?;
+    let user_ledger_before = user.available_balance.checked_add(user.reserved_balance).ok_or(KickTickError::Overflow)?;
     let owner = user.owner;
     require!(!previous_owners.contains(&owner), KickTickError::InvalidAccountData);
     assert_pda(user_info.key, &[SEED_USER, owner.as_ref(), &[user.bump]], program_id)?;
     assert_pda(vault_info.key, &[SEED_USER_VAULT, owner.as_ref(), &[user.vault_bump]], program_id)?;
 
-    let vault = Account::<TokenAccount>::try_from(vault_info)?;
+    let mut vault = Account::<TokenAccount>::try_from(vault_info)?;
+    let user_vault_before = vault.amount;
     require_keys_eq!(vault.mint, expected_mint, KickTickError::InvalidTokenAccount);
     require_keys_eq!(vault.owner, *user_info.key, KickTickError::InvalidTokenAccount);
-    drop(vault);
+    require!(user_ledger_before <= user_vault_before, KickTickError::CollateralCustodyMismatch);
 
     let mut order = Account::<OrderAccount>::try_from(order_info)?;
     assert_pda(order_info.key, &[SEED_ORDER, owner.as_ref(), &order.nonce.to_le_bytes(), &[order.bump]], program_id)?;
@@ -293,6 +315,9 @@ fn settle_remaining_participant<'info>(
         .checked_add(quantity)
         .ok_or(KickTickError::Overflow)?;
     consume_buy_order(&mut order, &mut user, &mut position, quantity)?;
+    vault.reload()?;
+    let user_ledger_after = user.available_balance.checked_add(user.reserved_balance).ok_or(KickTickError::Overflow)?;
+    assert_user_custody_delta(user_ledger_before, user_vault_before, user_ledger_after, vault.amount, cost, false)?;
 
     user.exit(program_id)?;
     order.exit(program_id)?;
