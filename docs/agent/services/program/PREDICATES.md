@@ -83,24 +83,31 @@ market remains blocked. Once the configured recovery policy determines that
 the exact proof or correlated off-chain event cannot be recovered, the market
 is voided; it is never resolved from a convenient later record.
 
-The API's exact-sequence behavior and whether TxOracle cryptographically binds
-that sequence are separate verification requirements. Until that verification
-is complete, the configured relayer is trusted to request and persist the
-right sequence; this trust boundary does not relax the selection rules above.
+The API's exact-sequence behavior and TxOracle's on-chain authentication of that
+sequence are separate guarantees. The current `validate_stat_v3` interface does
+not include a sequence field in `StatValidationInputV3`: sequence is supplied
+only as the TxLINE HTTP query parameter, while the authenticated leaves and
+fixture summary contain no sequence value. Consequently, the CPI can validate
+proof membership and state, but cannot reject a proof solely because it came
+from a different requested sequence.
+
+The relayer must therefore request, persist, and reuse the determining sequence
+as a configured-relayer trust boundary. No unauthenticated sequence field is
+stored in `Market`, and this trust boundary does not relax the exact-sequence
+selection and retry rules above. A future TxOracle protocol/IDL that commits
+the sequence in proof bytes would require a separate account-layout and CPI
+migration.
 
 ## Current implementation gaps
 
 This specification is normative; the current implementation is not yet fully
 compliant. The remaining Phase 3 work must address these known differences:
 
-- timeout selection uses the latest observed cursor and resolution cursors are
-  not yet durably attached to lifecycle intents across restart;
 - the baseline cursor is not yet persisted with the captured baseline, and the
   opening baseline is not yet bound to that cursor on-chain;
 - off-chain timeouts currently synthesize `No` rather than voiding when the
   determining event is missing;
-- exact-sequence API semantics and on-chain sequence authentication remain to
-  be verified, and V3 multiproof settlement is not yet the active path.
+- V3 multiproof settlement is not yet the active path.
 
 These are implementation gaps, not alternative market semantics. Do not copy
 their current behavior into new documentation or clients.
