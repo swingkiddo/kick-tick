@@ -37,15 +37,20 @@ pub const STATKEY_P1_RC: u32 = 5;
 pub const STATKEY_P2_RC: u32 = 6;
 pub const STATKEY_P1_CORNERS: u32 = 7;
 pub const STATKEY_P2_CORNERS: u32 = 8;
-pub const STATKEY_P1_PE: u32 = 5001;
-pub const STATKEY_P2_PE: u32 = 5002;
+pub const STATKEY_P1_PE: u32 = 6001;
+pub const STATKEY_P2_PE: u32 = 6002;
 
 // Period modifiers
-pub const PERIOD_H1: i32 = 0;
-pub const PERIOD_H2: i32 = 1000;
-pub const PERIOD_ET1: i32 = 2000;
-pub const PERIOD_ET2: i32 = 3000;
-pub const PERIOD_PE: i32 = 5000;
+pub const PERIOD_TOTAL: i32 = 0;
+pub const PERIOD_H1: i32 = 1000;
+pub const PERIOD_HT: i32 = 2000;
+pub const PERIOD_H2: i32 = 3000;
+pub const PERIOD_ET1: i32 = 4000;
+pub const PERIOD_ET2: i32 = 5000;
+pub const PERIOD_PE: i32 = 6000;
+pub const PERIOD_ET_TOTAL: i32 = 7000;
+pub const SEED_DAILY_SCORES_ROOTS: &[u8] = b"daily_scores_roots";
+pub const MILLISECONDS_PER_DAY: i64 = 86_400_000;
 
 // validate_stat CPI discriminator
 pub const VALIDATE_STAT_DISCRIMINATOR: [u8; 8] = [107, 197, 232, 90, 191, 136, 105, 185];
