@@ -4,7 +4,6 @@ import type {
   FixtureRecord,
   ScoresRecord,
   OddsRecord,
-  StatValidationResult,
   SseMessage,
 } from "@swingkiddo/txodds-client";
 import { Config } from "../config";
@@ -28,6 +27,28 @@ export interface TxLineClientEvents {
   reconnect: [attempt: number];
   error: [error: Error];
   event: [event: TxLineSseEvent];
+}
+
+export interface AuthenticatedScoreStat {
+  key: number;
+  value: number;
+  period: number;
+}
+
+export interface StatValidationResult {
+  ts: number;
+  statToProve: AuthenticatedScoreStat;
+  eventStatRoot: number[];
+  summary: {
+    fixtureId: number;
+    updateStats: { updateCount: number; minTimestamp: number; maxTimestamp: number };
+    eventStatsSubTreeRoot: number[];
+  };
+  statProof: Array<{ hash: number[]; isRightSibling: boolean }>;
+  subTreeProof: Array<{ hash: number[]; isRightSibling: boolean }>;
+  mainTreeProof: Array<{ hash: number[]; isRightSibling: boolean }>;
+  statToProve2?: AuthenticatedScoreStat;
+  statProof2?: Array<{ hash: number[]; isRightSibling: boolean }>;
 }
 
 export class TxLineClient extends EventEmitter {
@@ -137,7 +158,29 @@ export class TxLineClient extends EventEmitter {
     statKey: number,
     statKey2?: number
   ): Promise<StatValidationResult> {
-    return this.client.getStatValidation(fixtureId, seq, statKey, statKey2);
+    const params = new URLSearchParams({
+      fixtureId: String(fixtureId),
+      seq: String(seq),
+      statKey: String(statKey),
+    });
+    if (statKey2 !== undefined) params.set("statKey2", String(statKey2));
+    const path = `/api/scores/stat-validation?${params.toString()}`;
+    const response = await fetch(`${this.txlineApiHost}${path}`, {
+      headers: {
+        "Content-Type": "application/json",
+        ...(this.txlineJwt ? { Authorization: `Bearer ${this.txlineJwt}` } : {}),
+        ...(this.txlineApiToken ? { "X-Api-Token": this.txlineApiToken } : {}),
+      },
+    });
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`TxODDS API ${response.status} on ${path}: ${body}`);
+    }
+    try {
+      return JSON.parse(body) as StatValidationResult;
+    } catch {
+      throw new Error(`TxODDS API returned malformed JSON on ${path}`);
+    }
   }
 
   private async *_streamWithReconnect(

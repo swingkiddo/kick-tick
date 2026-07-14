@@ -71,7 +71,7 @@ const MARKET_DEFINITIONS: Record<MarketType, MarketDefinition> = {
   [MarketType.NextYellowCard]: { settlement: "onchain", lock: 30, deadline: 120, outcomeCount: 3, statKeys: [3, 4] },
   [MarketType.YellowCardInWindow]: { settlement: "onchain", lock: 15, deadline: 300, outcomeCount: 2, statKeys: [3, 4] },
   [MarketType.RedCardInMatch]: { settlement: "onchain", lock: 15, deadline: 7_200, outcomeCount: 2, statKeys: [5, 6] },
-  [MarketType.PenaltyShootoutShot]: { settlement: "onchain", lock: 10, deadline: 30, outcomeCount: 2, statKeys: [5001, 5002] },
+  [MarketType.PenaltyShootoutShot]: { settlement: "onchain", lock: 10, deadline: 30, outcomeCount: 3, statKeys: [6001, 6002] },
   [MarketType.PenaltyShot]: { settlement: "offchain", lock: 15, deadline: 90, outcomeCount: 2 },
   [MarketType.VARCheck]: { settlement: "offchain", lock: 15, deadline: 120, outcomeCount: 2 },
 };
@@ -84,14 +84,8 @@ function statusEndsMatch(status: StatusId): boolean {
   );
 }
 
-function periodForState(state: MatchState): number {
-  switch (state.currentPeriod) {
-    case "H2": return 1000;
-    case "ET1": return 2000;
-    case "ET2": return 3000;
-    case "PE": return 5000;
-    default: return 0;
-  }
+export function periodForMarket(marketType: MarketType): number {
+  return marketType === MarketType.PenaltyShootoutShot ? 6000 : 0;
 }
 
 function statKeysForMarket(marketType: MarketType): [number, number] {
@@ -380,7 +374,7 @@ export class MarketTrigger extends EventEmitter {
         const [keyA, keyB] = statKeysForMarket(marketType);
         return {
           participant: 0,
-          period: periodForState(state),
+          period: periodForMarket(marketType),
           baselineA: state.stats[keyA] ?? 0,
           baselineB: state.stats[keyB] ?? 0,
         };

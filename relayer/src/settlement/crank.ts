@@ -142,8 +142,7 @@ export class Crank extends EventEmitter {
   private async gatherProofWithRetry(
     fixtureId: number,
     seq: number,
-    statKey: number,
-    period: number,
+    expectedLeaves: Parameters<ProofGatherer["gatherProof"]>[2],
   ): Promise<ProofData> {
     let lastError: Error | undefined;
     for (let attempt = 0; attempt < this.proofMaxAttempts; attempt++) {
@@ -152,7 +151,7 @@ export class Crank extends EventEmitter {
         await new Promise((r) => setTimeout(r, backoff));
       }
       try {
-        return await this.proofGatherer.gatherProof(fixtureId, seq, statKey, period);
+        return await this.proofGatherer.gatherProof(fixtureId, seq, expectedLeaves);
       } catch (err) {
         if (err instanceof ProofNotReadyError && attempt < this.proofMaxAttempts - 1) {
           lastError = err;
@@ -209,21 +208,54 @@ export class Crank extends EventEmitter {
       if (keys.length === 0) throw new Error(`market type ${action.marketType} has no on-chain proof mapping`);
 
       const marketParams = await this.anchorClient.getMarketParams(marketAddress);
-      const period = marketParams.period;
-
-      // The Anchor program always expects statA to be the first participant key.
-      // The event target is informational; selecting the away key as statA breaks
-      // the contract's expected_stat_keys validation.
-      const statKey = keys[0].statKey;
+      if (marketParams.period !== keys[0].period || keys[0].period !== keys[1].period) {
+        throw new Error(
+          `market period ${marketParams.period} is incompatible with canonical ${action.marketType} period ${keys[0].period}`,
+        );
+      }
 
       const firstProof = await this.gatherProofWithRetry(
         fixtureId,
         action.settlementSeq,
-        statKey,
-        period,
+        keys,
       );
+      if (!firstProof.statB) {
+        throw new Error(`proof payload is missing the canonical second participant leaf`);
+      }
 
-      const predicate = this.proofGatherer.buildPredicate(marketParams.baselineA);
+      const deltaA = firstProof.statA.stat_to_prove.value - marketParams.baselineA;
+      const deltaB = firstProof.statB.stat_to_prove.value - marketParams.baselineB;
+      if (!Number.isSafeInteger(deltaA) || !Number.isSafeInteger(deltaB) || deltaA < 0 || deltaB < 0) {
+        throw new Error(
+          `proof leaves are inconsistent with market baselines: deltaA=${deltaA} deltaB=${deltaB} upstreamPayloadDigest=${firstProof.upstreamPayloadDigest}`,
+        );
+      }
+      if (action.targetStatKey !== undefined) {
+        if (action.targetStatKey !== keys[0].statKey && action.targetStatKey !== keys[1].statKey) {
+          throw new Error(`target stat key ${action.targetStatKey} is not canonical for ${action.marketType}`);
+        }
+        const targetIsA = action.targetStatKey === keys[0].statKey;
+        if ((targetIsA && (deltaA <= 0 || deltaB !== 0)) || (!targetIsA && (deltaB <= 0 || deltaA !== 0))) {
+          throw new Error(
+            `returned leaves disagree with determining participant key ${action.targetStatKey}: deltaA=${deltaA} deltaB=${deltaB} upstreamPayloadDigest=${firstProof.upstreamPayloadDigest}`,
+          );
+        }
+      }
+
+      const binaryMarket = ![
+        MarketType.NextGoalSide,
+        MarketType.NextCorner,
+        MarketType.NextYellowCard,
+        MarketType.PenaltyShootoutShot,
+      ].includes(action.marketType);
+      const predicateThreshold = binaryMarket
+        ? marketParams.baselineA + marketParams.baselineB
+        : marketParams.baselineA;
+      if (!Number.isSafeInteger(predicateThreshold)) {
+        throw new Error(`predicate threshold exceeds the safe integer range`);
+      }
+
+      const predicate = this.proofGatherer.buildPredicate(predicateThreshold);
 
       const proofArgs: SettleProofArgs = {
         ts: firstProof.ts,
@@ -249,41 +281,32 @@ export class Crank extends EventEmitter {
           comparison: predicate.comparison as "GreaterThan" | "LessThan" | "EqualTo",
         },
         statA: {
-          statToProve: {
-            key: firstProof.statA.stat_to_prove.key,
-            value: firstProof.statA.stat_to_prove.value,
-            period: firstProof.statA.stat_to_prove.period,
-          },
+          statToProve: firstProof.statA.stat_to_prove,
           eventStatRoot: firstProof.statA.event_stat_root,
           statProof: firstProof.statA.stat_proof.map((n) => ({
             hash: n.hash,
             isRightSibling: n.is_right_sibling,
           })),
         },
-      };
-
-      if (keys.length === 2 && action.marketType !== MarketType.GoalInWindow && action.marketType !== MarketType.CornerInWindow && action.marketType !== MarketType.YellowCardInWindow && action.marketType !== MarketType.RedCardInMatch) {
-        const secondProof = await this.gatherProofWithRetry(
-          fixtureId,
-          action.settlementSeq,
-          keys[1].statKey,
-          keys[1].period,
-        );
-
-        proofArgs.statB = {
-          statToProve: {
-            key: secondProof.statA.stat_to_prove.key,
-            value: secondProof.statA.stat_to_prove.value,
-            period: secondProof.statA.stat_to_prove.period,
-          },
-          eventStatRoot: secondProof.statA.event_stat_root,
-          statProof: secondProof.statA.stat_proof.map((n) => ({
+        statB: {
+          statToProve: firstProof.statB.stat_to_prove,
+          eventStatRoot: firstProof.statB.event_stat_root,
+          statProof: firstProof.statB.stat_proof.map((n) => ({
             hash: n.hash,
             isRightSibling: n.is_right_sibling,
           })),
-        };
+        },
+        op: binaryMarket ? "Add" : undefined,
+      };
 
-      }
+      console.info(JSON.stringify({
+        event: "txline_stat_validation_proof",
+        fixtureId,
+        settlementSeq: action.settlementSeq,
+        statKeys: keys.map((key) => key.statKey),
+        period: keys[0].period,
+        upstreamPayloadDigest: firstProof.upstreamPayloadDigest,
+      }));
 
       const txSig = await this.executeWithRetry(() =>
         this.anchorClient.resolveMarketWithProof(marketAddress, proofArgs),
