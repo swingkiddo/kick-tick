@@ -20,7 +20,7 @@ authentication, public orderbooks, private orders, fills, and positions.
 `src/lib/kicktickClient.ts` loads `/idl/kicktick.json` and derives user, vault,
 market, and position PDAs.
 
-The wallet UI always requests `cancel_all` before a standard withdrawal. Market data is live from the relayer; it does not show demo pools or USDT balances.
+The wallet UI always requests `cancel_all` before a standard withdrawal. Market data is live from the relayer; it does not show demo pools and only renders the user's real on-chain USDC collateral and share balances (KickTick uses SPL USDC — never USDT).
 
 Build with `./scripts/build.sh frontend`. Build contracts first after an IDL change so the script can copy `target/idl/kicktick.json` into `frontend/public/idl/`.
 
