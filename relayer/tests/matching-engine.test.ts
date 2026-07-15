@@ -68,6 +68,18 @@ describe("MatchingEngine binary settlement paths", () => {
     expect([...fill.maker_order_ids, ...fill.taker_order_ids]).not.to.include("yes-worse");
   });
 
+  it("reserves only the matched slice of a partial DIRECT order and leaves its residual tradable after confirmation", () => {
+    add(store, order("buy", "buyer", "BUY", 0, 5_000, 100n, 1));
+    add(store, order("sell", "seller", "SELL", 0, 4_900, 250n, 2));
+
+    const fill = match(store);
+    expect(fill).to.include({ kind: "DIRECT", quantity: 100n });
+    expect(store.getOrder("sell")).to.include({ remaining_quantity: 250n, pending_quantity: 100n, status: "OPEN" });
+    store.confirmFill(fill.id);
+    expect(store.getOrder("sell")).to.include({ remaining_quantity: 150n, pending_quantity: 0n, status: "PARTIAL" });
+    expect(store.listPendingFills("binary")).to.deep.equal([]);
+  });
+
   it("does not reserve invalid or non-crossing pairs", () => {
     const cases: StoredOrder[][] = [
       [order("same-side-a", "a", "BUY", 0, 6_000), order("same-side-b", "b", "BUY", 0, 6_000)],

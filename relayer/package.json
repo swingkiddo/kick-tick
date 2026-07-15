@@ -4,11 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "ts-node src/index.ts",
+    "record:sse": "ts-node src/recorder-index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "test": "ts-mocha -p ./tsconfig.json -t 1000000 tests/**/*.ts",
     "test:wallets": "ts-node src/scripts/test-wallet-runner.ts",
-    "test:e2e": "node --import tsx ./node_modules/mocha/bin/mocha --extension ts --timeout 1000000 /runner/tests/e2e/**/*.ts"
+    "test:e2e": "node --import tsx ./node_modules/mocha/bin/mocha --extension ts --timeout 1000000 /runner/tests/e2e/**/*.ts",
+    "test:e2e:trading": "node --import tsx ./node_modules/mocha/bin/mocha --extension ts --timeout 1000000 /runner/tests/e2e/{binary-order-paths,fill-settlement,relayer-recovery,trading-order-lifecycle}.e2e.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.0.0",

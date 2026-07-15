@@ -42,7 +42,7 @@ export class AnchorEnvironment {
   private context?: AnchorEnvironmentContext;
   private stopping?: Promise<void>;
 
-  constructor(private readonly options: { rpcPort?: number; readinessTimeoutMs?: number } = {}) {}
+  constructor(private readonly options: { rpcPort?: number; readinessTimeoutMs?: number; contractsDir?: string } = {}) {}
 
   get logs(): readonly string[] { return this.validator?.logBuffer ?? []; }
 
@@ -64,11 +64,12 @@ export class AnchorEnvironment {
       // Keep the proven contract-test bootstrap: deployment consumes the
       // already-built local artifact. Building here changes the legacy setup
       // contract and rejects its existing deploy keypair before tests run.
-      execFileSync("anchor", ["deploy", "--program-name", "kicktick", "--provider.cluster", this.validator.rpcUrl, "--provider.wallet", walletFile], { cwd: CONTRACTS_DIR, stdio: "inherit", env: { ...process.env, ANCHOR_PROVIDER_URL: this.validator.rpcUrl, ANCHOR_WALLET: walletFile } });
+      const contractsDir = this.options.contractsDir ?? CONTRACTS_DIR;
+      execFileSync("anchor", ["deploy", "--program-name", "kicktick", "--provider.cluster", this.validator.rpcUrl, "--provider.wallet", walletFile], { cwd: contractsDir, stdio: "inherit", env: { ...process.env, ANCHOR_PROVIDER_URL: this.validator.rpcUrl, ANCHOR_WALLET: walletFile } });
       const provider = new anchor.AnchorProvider(connection, new anchor.Wallet(admin), { commitment: "confirmed" });
       anchor.setProvider(provider);
       // Anchor's workspace proxy resolves Anchor.toml from process.cwd().
-      process.chdir(CONTRACTS_DIR);
+      process.chdir(contractsDir);
       const program = anchor.workspace.Kicktick as Program<any>;
       const configPda = findConfigPda(program.programId);
       if (!await connection.getAccountInfo(configPda)) {
@@ -85,6 +86,11 @@ export class AnchorEnvironment {
   async stop(): Promise<void> {
     if (this.stopping) return this.stopping;
     this.stopping = (async () => {
+      // web3.js keeps a reconnect timer for its internal RPC WebSocket. Close
+      // it before its validator disappears so the compatibility suite can
+      // release Node's event loop after Mocha has completed.
+      const rpcWebSocket = (this.context?.provider.connection as any)?._rpcWebSocket;
+      rpcWebSocket?.close();
       this.context = undefined;
       await this.validator?.stop();
       this.validator = undefined;

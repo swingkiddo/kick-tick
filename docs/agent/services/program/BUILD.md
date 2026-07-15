@@ -48,15 +48,52 @@ See [DEPLOY.md](./DEPLOY.md) for deployment instructions.
 
 ## Test
 
-Run tests through the contracts container. The repository test setup starts a
-fresh local validator, deploys the program, initializes Config, and shares the
-provider with the test files.
+Run every test suite through the repository test wrapper. Do not run Anchor,
+Mocha, a validator, or the E2E harness directly on the host.
 
 ```bash
-./scripts/run.sh contracts
-docker exec -it kicktick-contracts bash
-npm test
+./scripts/test.sh contracts
+./scripts/test.sh relayer
+./scripts/test.sh e2e
+./scripts/test.sh all
 ```
+
+`contracts` builds the contracts image, starts the disposable contracts
+container, and runs its existing `npm test` suite there. `relayer` builds the
+test-runner image and runs the relayer-only suite in it. `e2e` builds
+`kicktick-tests:dev` from the contracts toolchain and runs the validator,
+local TxLINE mock, production relayer, and E2E Mocha suite in one Docker
+container. `all` runs those suites in that order.
+
+### E2E session lifecycle
+
+An E2E session owns its complete local environment:
+
+1. `AnchorEnvironment` creates deterministic test identities, starts one
+   owned `solana-test-validator` with a temporary ledger, deploys the existing
+   KickTick artifact, and initializes Config with the test collateral mint.
+2. `MockTxLineServer` starts on an ephemeral loopback port using an immutable
+   scenario from `tests/fixtures/txline/`.
+3. `RelayerManager` starts the ordinary relayer entrypoint with local RPC,
+   temporary SQLite, the mock URL, and `TEST_MODE=false`.
+4. Tests exercise real account, WebSocket, SQLite, and transaction paths.
+   Teardown stops the relayer, mock, and validator and removes their temporary
+   database, ledger, and files.
+
+The managers are idempotently stoppable and retain bounded logs to make a
+startup or readiness failure diagnosable. A relayer restart with
+`preserveDatabase: true` restarts only the relayer; the validator and TxLINE
+mock remain in the same session.
+
+### Mocked TxLINE boundary
+
+E2E tests replace only the external TxLINE REST/SSE boundary. The local mock
+requires the test bearer token and API-token header, returns fixture and score
+snapshots/updates from scenario JSON, provides the score stream with heartbeat
+and reconnect behavior, and exposes prepared proof responses. It does not
+replace the relayer's market lifecycle, CLOB, SQLite recovery, Anchor client,
+or Solana transactions. TxOracle CPI proof resolution is outside this E2E
+harness until a local TxOracle program fixture is available.
 
 ### Test coverage
 

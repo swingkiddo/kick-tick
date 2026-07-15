@@ -150,6 +150,28 @@ run_relayer() {
   fi
 }
 
+run_recorder() {
+  local name="kicktick-recorder"
+  local image="kicktick-relayer:${STAGE}"
+  ensure_image "$image" "relayer"
+
+  local env_file="$PROJECT_DIR/relayer/.env"
+  local env_opt=""
+  [ -f "$env_file" ] && env_opt="--env-file $env_file"
+  local logs_dir="$PROJECT_DIR/relayer/logs"
+  mkdir -p "$logs_dir"
+
+  echo "→ Starting $name ($STAGE)..."
+  docker run --rm $DETACH \
+    --name "$name" \
+    $env_opt \
+    -v "$PROJECT_DIR/relayer/src:/app/src:ro" \
+    -v /app/node_modules \
+    -v "$logs_dir:/app/logs" \
+    -e RECORDER_LOG_DIR=/app/logs \
+    "$image" npm run record:sse
+}
+
 run_test_runner() {
   local image="kicktick-relayer:${STAGE}"
   ensure_image "$image" "relayer"
@@ -164,6 +186,13 @@ run_test_runner() {
     -v /app/node_modules \
     -v "$PROJECT_DIR/wallets:/app/test-wallets:ro" \
     "$image" npm run test:wallets
+}
+
+run_relayer_tests() {
+  local image="kicktick-relayer:${STAGE}"
+  ensure_image "$image" "relayer"
+  echo "→ Running relayer unit tests ($STAGE)..."
+  docker run --rm "$image" npm test
 }
 
 stop_service() {
@@ -187,6 +216,7 @@ case "$SERVICE" in
   all)
     stop_service "kicktick-frontend"
     stop_service "kicktick-relayer"
+    stop_service "kicktick-recorder"
     stop_service "kicktick-contracts"
 
     if [ -n "$DETACH" ]; then
@@ -216,14 +246,21 @@ case "$SERVICE" in
     stop_service "kicktick-relayer"
     run_relayer
     ;;
+  recorder)
+    stop_service "kicktick-recorder"
+    run_recorder
+    ;;
   contracts)
     run_contracts
     ;;
   test-runner)
     run_test_runner
     ;;
+  test-relayer)
+    run_relayer_tests
+    ;;
   *)
-    echo "Usage: $0 [all|frontend|relayer|contracts|test-runner] [dev|prod] [-d]"
+    echo "Usage: $0 [all|frontend|relayer|recorder|contracts|test-runner|test-relayer] [dev|prod] [-d]"
     exit 1
     ;;
 esac

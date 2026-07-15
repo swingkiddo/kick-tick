@@ -11,6 +11,9 @@ export interface ValidatorManagerOptions {
   accounts?: ReadonlyArray<{ address: string; file: string }>;
   mint?: string;
   readinessTimeoutMs?: number;
+  /** Test harness override for exercising startup failure paths. */
+  command?: string;
+  commandArgs?: string[];
 }
 
 /** Owns exactly one validator process and its disposable ledger. */
@@ -41,7 +44,7 @@ export class ValidatorManager {
     const args = ["--reset", "--quiet", "--ledger", this.ledger, "--rpc-port", String(this.rpcPort), "--faucet-port", "0"];
     if (this.options.mint) args.push("--mint", this.options.mint);
     for (const account of this.options.accounts ?? []) args.push("--account", account.address, account.file);
-    const child = spawn("solana-test-validator", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(this.options.command ?? "solana-test-validator", this.options.commandArgs ?? args, { stdio: ["ignore", "pipe", "pipe"] });
     this.process = child;
     const append = (chunk: Buffer) => {
       this.logs.push(chunk.toString());

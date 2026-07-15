@@ -32,14 +32,57 @@ Run detached when the frontend will be started separately:
 The default container is `kicktick-relayer` and listens on port `8080`. SQLite
 is persisted under `relayer/data/` unless `CLOB_DB_PATH` is overridden.
 
-Run tests inside the running container:
+Run relayer-only tests through the Docker test runner:
 
 ```bash
-docker exec -it kicktick-relayer npm test
+./scripts/test.sh relayer
 ```
 
-The host-side `npm run dev`, `npm run build`, and `npm run start` commands are
-debugging internals, not the supported project workflow.
+Run the Docker E2E acceptance suite with:
+
+```bash
+./scripts/test.sh e2e
+```
+
+`./scripts/test.sh all` runs contracts, relayer, then E2E coverage. The
+host-side `npm run dev`, `npm run build`, `npm run start`, and direct test
+commands are debugging internals, not the supported project workflow.
+
+## Docker test session
+
+`./scripts/test.sh e2e` first builds `kicktick-tests:dev`, then runs the full
+test session inside that container. The contracts toolchain supplies the local
+validator and program deployment; the same container runs a local TxLINE mock,
+the production relayer entrypoint, and Mocha. No devnet API, live TxLINE
+credentials, or frontend test mode participates in this path.
+
+Within an E2E session, startup is ordered as follows:
+
+1. Start the owned validator with a disposable ledger; deploy KickTick and
+   initialize Config and the test collateral mint.
+2. Start the authenticated local REST/SSE TxLINE mock from a scenario in
+   `tests/fixtures/txline/`.
+3. Start the unchanged relayer entrypoint with local RPC and TxLINE URLs,
+   temporary SQLite, deterministic admin credentials, and `TEST_MODE=false`.
+4. Wait for the relayer WebSocket endpoint, execute the suite, then stop the
+   relayer, mock, and validator and remove temporary resources.
+
+The relayer manager can restart the relayer with the same SQLite database for
+recovery coverage. That restart deliberately does not restart the validator or
+the TxLINE mock.
+
+### TxLINE mock boundary
+
+The mock substitutes the external REST/SSE transport only. It validates the
+test authentication headers, serves fixture and score snapshots/updates,
+streams published score events, emits heartbeats, accepts reconnects, and has
+prepared proof endpoints. The live relayer logic remains in use: ingestion,
+market lifecycle, WebSocket protocol, SQLite persistence and recovery, Anchor
+client, and signed Solana transactions are not mocked.
+
+This harness does not execute TxOracle CPI proof resolution; that requires a
+local TxOracle BPF fixture. Existing relayer proof tests continue to cover the
+proof-gathering boundary separately.
 
 ## Environment
 
@@ -65,8 +108,9 @@ The private key may also be supplied as `SOLANA_PRIVATE_KEY` in hex. Never
 commit either key form.
 
 `TEST_MODE=true` enables the development control plane. `NODE_ENV=development`
-enables it as well. The current runtime always performs full TxLINE
-authentication, ingestion, recovery, and scheduled jobs; `CLOB_ONLY_MODE` is
+enables it as well. E2E explicitly sets `TEST_MODE=false` and uses the local
+TxLINE mock instead of this control plane. The current runtime always performs
+full TxLINE authentication, ingestion, recovery, and scheduled jobs; `CLOB_ONLY_MODE` is
 not currently active. `TEST_AUTH_REQUIRED=false` bypasses the test-admin
 signature gate and is safe only for trusted local development.
 

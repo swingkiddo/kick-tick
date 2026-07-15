@@ -1,5 +1,5 @@
 import { BN } from "@anchor-lang/core";
-import { PublicKey, SystemProgram } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import type { StoredOrder } from "../../clob/types";
 import type { Fill } from "../../domain/settlement/types";
@@ -81,7 +81,8 @@ export class FillGateway {
           sellerVault: this.pdas.userVault(seller)[0],
           sellerPosition: this.pdas.position(market, seller)[0],
           sellerOrder: new PublicKey(sellerOrder),
-          systemProgram: SystemProgram.programId,
+          collateralMint: this.context.config.collateralMint,
+          tokenProgram: TOKEN_PROGRAM_ID,
         })
         .transaction(),
     );

@@ -25,7 +25,34 @@ tags: [structure, files, tree]
 | `skills-lock.json` | config | Caveman skills lockfile |
 | `.env.example` | config | Environment variable template |
 | `.gitignore` | config | Git ignore rules |
-| `deploy.sh` | script | Solana deployment script |
+| `scripts/build.sh` | script | Docker image build wrapper, including `tests` |
+| `scripts/run.sh` | script | Docker service/runtime wrapper |
+| `scripts/deploy.sh` | script | Solana deployment wrapper |
+| `scripts/test.sh` | script | Docker test entrypoint: `contracts`, `relayer`, `e2e`, or `all` |
+
+## `tests/` — Shared Docker Test Kit
+
+The root test kit owns cross-service E2E infrastructure. Production code does
+not import this directory. Service-local regression fixtures that are not
+shared remain in `relayer/tests/fixtures/`.
+
+| Path | Purpose |
+|------|---------|
+| `Dockerfile` | `kicktick-tests` image based on the contracts toolchain; includes relayer dependencies and the test kit |
+| `fixtures/txline/` | Immutable REST/SSE scenario inputs and expected data for the local TxLINE mock |
+| `shared/` | Deterministic named test keypairs, IDs, fixture data, and waits |
+| `solana/validator-manager.ts` | Owned local validator process, temporary ledger, readiness wait, bounded logs, and cleanup |
+| `solana/anchor-environment.ts` | E2E Anchor bootstrap: deployment, Config, test collateral mint, and typed context |
+| `txline/mock-server.ts` | Authenticated local TxLINE REST/SSE replacement, including heartbeat/reconnect and prepared proof endpoints |
+| `txline/scenario.ts` | Scenario types used by immutable TxLINE fixture data |
+| `relayer/relayer-manager.ts` | Production relayer process lifecycle, local SQLite, readiness, restart, and logs |
+| `relayer/ws-client.ts` | WebSocket client used by E2E assertions |
+| `e2e/` | Market lifecycle, fill settlement, recovery, and E2E session setup |
+
+The E2E boundary mocks only TxLINE transport. The validator, KickTick program,
+Anchor client, relayer, CLOB, SQLite, WebSocket protocol, and signed Solana
+transactions remain real. TxOracle CPI resolution is not part of this local
+harness because it needs a local TxOracle program fixture.
 
 ---
 
@@ -87,7 +114,7 @@ The `client/` directory previously contained a TypeScript SDK (`market-manager.t
 | `src/config.ts` | 45 | `loadConfig()` — env-based config with defaults |
 | `src/index.ts` | — | Runtime composition, recovery, streams, schedulers and shutdown |
 | `src/clients/txline-auth.ts` | 138 | `authenticateGuest()`, `activateApiToken()`, `testConnection()` |
-| `src/clients/txline-client.ts` | 185 | SSE scores/odds stream with reconnection |
+| `src/clients/txline-client.ts` | 185 | TxLINE score stream with reconnection |
 | `src/clients/anchor-client.ts` | 426 | Solana Anchor tx builder |
 | `src/domain/football/event-parser.ts` | — | Normalized score event → FootballEvent |
 | `src/infrastructure/txline/score-mapper.ts` | — | Raw TxLINE payload normalization |
@@ -98,7 +125,7 @@ The `client/` directory previously contained a TypeScript SDK (`market-manager.t
 | `src/settlement/proof-gatherer.ts` | 208 | Merkle proof fetcher from TxLINE |
 | `src/settlement/crank.ts` | 284 | Build + send Solana txs with retry |
 | `src/api/ws-server.ts` | — | WebSocket transport and fixture/market subscriptions |
-| `src/api/test-controller.ts` | — | TEST_MODE-only synthetic match/market/event control |
+| `src/api/test-controller.ts` | — | TEST_MODE-only synthetic match/market/event control; not used by Docker E2E |
 | `src/scripts/cpi-spike.ts` | 456 | CPI spike test — validate_stat feasibility |
 | `src/scripts/verify-tokens.ts` | 75 | TxL + USDC collateral mint verification |
 
@@ -126,7 +153,7 @@ The `client/` directory previously contained a TypeScript SDK (`market-manager.t
 | `postcss.config.js` | PostCSS config |
 | `tsconfig.json` | TS config |
 | `app/layout.tsx` | Root layout with WalletContextProvider |
-| `app/page.tsx` | Landing page: 4 demo markets, stats bar, live odds sidebar |
+| `app/page.tsx` | Landing page: 4 demo markets, stats bar, live probability sidebar |
 | `app/globals.css` | Tailwind + custom CSS |
 | `components/Header.tsx` | Nav header + wallet multi-button (Phantom/Solflare) |
 | `pages/HomePage.tsx` | Live binary market, orderbook, order, portfolio, and claim views |

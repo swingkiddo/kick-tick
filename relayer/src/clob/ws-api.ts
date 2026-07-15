@@ -145,9 +145,12 @@ export class ClobWsApi {
       if (order.payload.owner !== session.owner) throw new ProtocolError("authenticated wallet does not own order");
       if (order.payload.network !== this.options.network || order.payload.program_id !== this.options.programId) throw new ProtocolError("order network or program does not match relayer");
       const verified = verifySignedOrder(order);
-      await this.verifyCreateOrder(order.payload);
       const market = this.store.getMarket(order.payload.market);
       if (!market || market.state !== "OPEN" || market.outcome_count !== 2 || market.outcome_count <= order.payload.outcome_index || nowSeconds() >= market.expires_at - 2) throw new ProtocolError("market is not accepting binary orders");
+      // Reject unsupported/terminal markets before requesting a transaction from
+      // RPC. This makes binary-only admission explicit even though a ternary
+      // market cannot produce a valid on-chain Order PDA in the first place.
+      await this.verifyCreateOrder(order.payload);
       const now = Date.now();
       const stored: StoredOrder = { ...order.payload, id: verified.id, signature: order.signature, original_quantity: verified.quantity, remaining_quantity: verified.quantity, pending_quantity: 0n, status: "OPEN", priority_at: now, created_at: now, updated_at: now };
       this.store.insertOrder(stored);

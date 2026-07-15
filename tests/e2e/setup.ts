@@ -15,7 +15,7 @@ export class E2eSession {
     const scenario = JSON.parse(await readFile(path.join(process.env.KICKTICK_ROOT ?? process.cwd(), "tests/fixtures/txline", fixture), "utf8")) as TxLineScenario;
     this.context = await this.anchor.start();
     await this.txline.start(scenario);
-    this.relayer = new RelayerManager({ rootDir: process.env.KICKTICK_ROOT ?? process.cwd(), rpcUrl: this.context.rpcUrl, txlineUrl: this.txline.url, programId: this.context.programId.toBase58(), collateralMint: this.context.collateralMint.toBase58() });
+    this.relayer = new RelayerManager({ rootDir: process.env.KICKTICK_ROOT ?? process.cwd(), rpcUrl: this.context.rpcUrl, txlineUrl: this.txline.url, programId: this.context.programId.toBase58(), collateralMint: this.context.collateralMint.toBase58(), testMode: true });
     await this.relayer.start();
     return this.relayer;
   }

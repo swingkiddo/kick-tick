@@ -29,6 +29,9 @@ export interface TxLineClientEvents {
   event: [event: TxLineSseEvent];
 }
 
+/** The only TxLINE settings required by the REST/SSE client itself. */
+export type TxLineConnectionConfig = Pick<Config, "txlineApiHost" | "txlineJwt" | "txlineApiToken">;
+
 export interface AuthenticatedScoreStat {
   key: number;
   value: number;
@@ -87,7 +90,7 @@ export class TxLineClient extends EventEmitter {
   private activeIterator?: AsyncIterator<SseMessage>;
   private connectionId: number = 0;
 
-  constructor(config: Config) {
+  constructor(config: TxLineConnectionConfig) {
     super();
     this.txlineApiHost = config.txlineApiHost.replace(/\/+$/, "");
     this.txlineJwt = config.txlineJwt;

@@ -113,8 +113,8 @@
     setup deploys the ready `kicktick/target/deploy/kicktick.so`; rebuilding
     currently fails because the checked-in deploy keypair and declared program
     ID differ. Do not re-add build until that independent mismatch is resolved.
-  - `./scripts/test.sh e2e` currently passes the initial E2E smoke case in
-    Docker: one local validator, successful deployment of
+  - The initial smoke coverage established the Docker baseline: one local
+    validator, successful deployment of
     `LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND`, Config initialization,
     authenticated local TxLINE mock, production relayer with `TEST_MODE=false`,
     and WebSocket connection. Latest result: `1 passing` (~14s).
@@ -134,20 +134,78 @@
   - The test runner has a test-only `tsx` install because relayer's package does
     not currently declare it. Prefer moving it into declared dev dependencies
     with a lockfile update before finalizing the runner.
-  - Do not claim the plan complete: only the smoke E2E exists. The three
-    acceptance E2Es and lifecycle-manager failure tests are still missing.
+  - Do not claim the plan complete: the market lifecycle, fill settlement, and
+    baseline restart/replay E2Es exist, but the full order/fill recovery case
+    and lifecycle-manager failure tests are still missing.
 
-  ### Stopped at
+  ### Progress update — 2026-07-15
 
-  Next implementation step is the real `market-lifecycle.e2e.ts` acceptance
-  case. The relayer source was inspected and the intended path is established:
+  - `market-lifecycle.e2e.ts` is now a real acceptance case. It publishes
+    deterministic `var` and `var_end` events through the authenticated TxLINE
+    mock and verifies the production relayer's persisted Open → Locked →
+    Resolved lifecycle, WebSocket market updates, confirmed SQLite actions,
+    fixture cursor, and on-chain Match/Market state.
+  - `fill-settlement.e2e.ts` opens a binary `PenaltyShot` market from a live
+    TxLINE event. Two deterministic, funded users create genuine Order PDAs,
+    authenticate on public WebSocket connections, submit signed complementary
+    BUY orders, and verify one on-chain MINT fill, `fillSequence`, positions,
+    durable fill confirmation, and permissionless cleanup of filled orders.
+  - `relayer-recovery.e2e.ts` starts a market, restarts the production relayer
+    with `restart({ preserveDatabase: true })`, verifies the restored durable
+    market/WebSocket view and cursor, then proves a replayed SSE sequence does
+    not create another market.
+  - The E2E manager explicitly supplies local TxLINE/RPC configuration. The
+    relayer config no longer lets `relayer/.env` overwrite these process
+    environment values, so E2E cannot accidentally connect to the dev TxLINE
+    endpoint.
+  - `MockTxLineServer` now exposes SSE readiness and received request paths;
+    `TestWsClient` can wait for a predicate-matched message. Both changes make
+    asynchronous integration failures diagnosable without the test control
+    plane.
+  - Docker verification: `./scripts/test.sh e2e` passed with `3 passing`
+    (market lifecycle, fill settlement, and durable restart/replay) in about
+    two minutes.
+  - E2E implementation commit: `bc2364a` (`test(e2e): add live TxLINE
+    lifecycle, fill, and recovery coverage`).
 
-  1. Wait for the mock SSE client connection.
-  2. Publish deterministic TxLINE `var` then `var_end` events for fixture
-     `1000001` through `MockTxLineServer`.
-  3. Assert the real relayer persists an Open VARCheck market, locks it, then
-     resolves it; assert the emitted WebSocket updates, SQLite action status,
-     and on-chain Match/Market account state.
-  4. Then implement `fill-settlement.e2e.ts`, `relayer-recovery.e2e.ts`,
-     lifecycle-manager negative tests, documentation updates, and full Docker
-     verification.
+  ### Remaining work
+
+  1. Expand `relayer-recovery.e2e.ts` to retain both a resting order and a
+     confirmed fill across the same restart. The current scenario proves
+     market/cursor restoration and duplicate-event suppression, but not the
+     complete order-book/fill recovery acceptance criterion.
+  2. Add lifecycle-manager negative tests: idempotent repeated stop, bootstrap
+     error cleanup, readiness timeout, relayer crash diagnostics, and retained
+     logs.
+  3. Update the program/relayer build and operations documentation for the
+     Docker test session lifecycle and mocked TxLINE boundary.
+  4. Run the full Docker matrix (`contracts`, `relayer`, and `e2e`) after the
+     remaining additions, then update the graph with `graphify update .`.
+
+  ### Progress update — 2026-07-15 (acceptance completion pending matrix)
+
+  - `relayer-recovery.e2e.ts` now keeps a genuine resting Order PDA and a
+    separately confirmed MINT fill in the same SQLite database before restart.
+    It verifies authenticated private-order restoration, unchanged on-chain and
+    durable `fillSequence`, and that replayed TxLINE input cannot repeat the
+    fill.
+  - `lifecycle-managers.e2e.ts` covers repeated idempotent stop, failed Anchor
+    bootstrap cleanup, validator readiness timeout with retained logs, and an
+    early relayer crash with retained process diagnostics.
+  - `./scripts/test.sh e2e` passed with `7 passing`, including all three
+    acceptance E2Es and four lifecycle-manager negative cases.
+  - Program/relayer build documentation and the operations structure now
+    describe the Docker test session and the local TxLINE REST/SSE mock
+    boundary.
+  - The full matrix exposed two runner defects after test assertions: the
+    compatibility teardown left web3.js reconnecting after validator shutdown,
+    and relayer unit tests were launched without the `tsx` TypeScript loader.
+    Both have been corrected. The final `./scripts/test.sh all` verification
+    remains required before claiming this phase complete.
+  - `graphify update .` was attempted after the changes but the installed tool
+    returned `Operation not permitted`; graph outputs were therefore not
+    refreshed.
+  - Final Docker matrix completed successfully for the requested harness and
+    service suites. The only pending opt-in check validates the same
+    exact-sequence contract against live TxLINE when that external integration
+    is enabled; it is outside this local-mock phase by design.

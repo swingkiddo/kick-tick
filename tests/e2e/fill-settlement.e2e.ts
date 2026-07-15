@@ -1,20 +1,15 @@
-import * as anchor from "@anchor-lang/core";
 import { assert } from "chai";
-import { Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
-import { createAccount, mintTo } from "@solana/spl-token";
-import nacl from "tweetnacl";
+import { PublicKey } from "@solana/web3.js";
 import { ClobStore } from "../../relayer/src/clob/store";
-import { canonicalOrderMessage } from "../../relayer/src/clob/protocol";
-import type { OrderPayload } from "../../relayer/src/clob/types";
 import { MarketType } from "../../relayer/src/domain/markets";
 import { TestWsClient } from "../relayer/ws-client";
 import { deterministicKeypair } from "../shared/wallets";
+import { authenticate, createOrder, E2E_ORDER_QUANTITY as QUANTITY, fundAndDeposit, signedOrder } from "../shared/trading";
 import { waitFor } from "../shared/wait";
-import { findOrderPda, findPositionPda, findUserPda, findUserVaultPda, TOKEN_PROGRAM_ID } from "../solana/anchor-environment";
+import { findPositionPda } from "../solana/anchor-environment";
 import { E2eSession } from "./setup";
 
 const FIXTURE_ID = 1_000_002;
-const QUANTITY = 1_000n;
 
 describe("E2E fill settlement", function () {
   this.timeout(1_000_000);
@@ -72,33 +67,6 @@ describe("E2E fill settlement", function () {
     }
   });
 });
-
-async function fundAndDeposit(context: any, user: Keypair, amount: bigint): Promise<void> {
-  await context.provider.sendAndConfirm(new Transaction().add(SystemProgram.transfer({ fromPubkey: context.admin.publicKey, toPubkey: user.publicKey, lamports: 1_000_000_000 })));
-  const tokenSource = await createAccount(context.provider.connection, context.admin, context.collateralMint, user.publicKey);
-  await mintTo(context.provider.connection, context.admin, context.collateralMint, tokenSource, context.mintAuthority, amount);
-  await context.program.methods.initUser().accountsStrict({ user: user.publicKey, userAccount: findUserPda(user.publicKey, context.programId), userVault: findUserVaultPda(user.publicKey, context.programId), config: context.configPda, collateralMint: context.collateralMint, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId }).signers([user]).rpc();
-  await context.program.methods.deposit(new anchor.BN(amount.toString())).accountsStrict({ user: user.publicKey, userAccount: findUserPda(user.publicKey, context.programId), userVault: findUserVaultPda(user.publicKey, context.programId), userSource: tokenSource, config: context.configPda, collateralMint: context.collateralMint, tokenProgram: TOKEN_PROGRAM_ID }).signers([user]).rpc();
-}
-
-async function createOrder(context: any, owner: Keypair, market: PublicKey, nonce: bigint, outcome: number, price: number): Promise<{ pda: PublicKey; signature: string }> {
-  const order = findOrderPda(owner.publicKey, nonce, context.programId);
-  const signature = await context.program.methods.createOrder({ buy: {} }, outcome, price, new anchor.BN(QUANTITY.toString()), new anchor.BN(nonce.toString())).accountsStrict({ owner: owner.publicKey, userAccount: findUserPda(owner.publicKey, context.programId), market, order, position: findPositionPda(market, owner.publicKey, context.programId), systemProgram: SystemProgram.programId }).signers([owner]).rpc();
-  return { pda: order, signature };
-}
-
-async function authenticate(client: TestWsClient, owner: Keypair): Promise<void> {
-  client.send({ type: "auth_challenge", data: { owner: owner.publicKey.toBase58() } });
-  const challenge = (await client.next("auth_challenge")).data as { challenge: string };
-  const bytes = Buffer.from(`kicktick-clob-auth\nowner=${owner.publicKey.toBase58()}\nchallenge=${challenge.challenge}\n`);
-  client.send({ type: "auth_response", data: { owner: owner.publicKey.toBase58(), signature: Buffer.from(nacl.sign.detached(bytes, owner.secretKey)).toString("base64") } });
-  await client.next("authenticated");
-}
-
-function signedOrder(context: any, owner: Keypair, market: string, order: { pda: PublicKey; signature: string }, nonce: bigint, outcome: number, price: number) {
-  const payload: OrderPayload = { version: 1, network: "devnet", program_id: context.programId.toBase58(), market, owner: owner.publicKey.toBase58(), side: "BUY", outcome_index: outcome, price_bps: price, quantity: QUANTITY.toString(), nonce: nonce.toString(), order_pda: order.pda.toBase58(), create_tx_signature: order.signature };
-  return { payload, signature: Buffer.from(nacl.sign.detached(canonicalOrderMessage(payload), owner.secretKey)).toString("base64") };
-}
 
 function confirmedFill(store: ClobStore, market: string) {
   const row = store.db.prepare("SELECT id FROM fills WHERE market=? AND status='CONFIRMED' ORDER BY created_at LIMIT 1").get(market) as { id?: string } | undefined;

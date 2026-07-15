@@ -11,6 +11,10 @@ import {
   findConfigPda,
   findMarketPda,
   findMarketVaultPda,
+  findOrderPda,
+  findPositionPda,
+  findUserPda,
+  findUserVaultPda,
   MARKET_TYPE,
   MIN_DURATION,
   MAX_DURATION,
@@ -126,6 +130,32 @@ describe('Market lifecycle', () => {
       const market = await program.account.market.fetch(marketPda);
       assert.equal(market.outcomeCount, 3, 'ternary outcome count');
       assert.deepEqual(market.voidPayoutBps, [3334, 3333, 3333], 'void payout ternary');
+
+      const userAccount = findUserPda(relayer.publicKey, program.programId);
+      const userVault = findUserVaultPda(relayer.publicKey, program.programId);
+      await program.methods.initUser().accounts({
+        user: relayer.publicKey,
+        userAccount,
+        userVault,
+        config: configPda,
+        collateralMint: COLLATERAL_MINT,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      }).signers([relayer]).rpc();
+      try {
+        await program.methods.createOrder({ buy: {} }, 0, 5_000, new anchor.BN(100), new anchor.BN(91))
+          .accounts({
+            owner: relayer.publicKey,
+            userAccount,
+            market: marketPda,
+            order: findOrderPda(relayer.publicKey, new anchor.BN(91), program.programId),
+            position: findPositionPda(marketPda, relayer.publicKey, program.programId),
+            systemProgram: SystemProgram.programId,
+          }).signers([relayer]).rpc();
+        assert.fail('ternary market must reject orders');
+      } catch (error: any) {
+        assert.include(error.toString(), 'BinaryMarketOnly');
+      }
     });
 
     it('creates a ternary market (PenaltyShootoutShot) with 3 outcomes', async () => {
