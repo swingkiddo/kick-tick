@@ -67,10 +67,9 @@ relayer network configuration.
 
 | Parameter | Value | Source |
 |-----------|-------|--------|
-| Min market duration | **15 seconds** | `constants.rs:17` |
-| Max market duration | **300 seconds** (5 min) | `constants.rs:18` |
+| Market deadline | **Any positive number of seconds** | `init_market::deadline_seconds` |
 | Lock behavior | **Event-driven**; also allowed after deadline | `market.rs::lock_market_handler` |
-| Default deadline seconds | **120 seconds** | `constants.rs:21` |
+| Default deadline seconds | **120 seconds** | `relayer/src/market/triggers.ts` |
 | Min configured liquidity | **0.01 USDC** (10,000 base units) | `constants.rs` |
 | CPI compute units | **1,400,000** | `constants.rs:28` |
 

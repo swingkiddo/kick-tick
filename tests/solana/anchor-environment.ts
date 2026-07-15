@@ -17,9 +17,6 @@ export const TOKEN_PROGRAM = TOKEN_PROGRAM_ID;
 export { TOKEN_PROGRAM_ID };
 export const DAILY_SCORES_MERKLE_ROOTS = PublicKey.findProgramAddressSync([Buffer.from("daily_scores_merkle_roots")], TXORACLE_PROGRAM_ID)[0];
 export const MARKET_TYPE: Record<string, number> = { NextGoalSide: 0, GoalInWindow: 1, NextCorner: 2, CornerInWindow: 3, NextYellowCard: 4, YellowCardInWindow: 5, RedCardInMatch: 6, PenaltyShootoutShot: 7, PenaltyShot: 8, VARCheck: 9 };
-export const MIN_DURATION = 15;
-export const MAX_DURATION = 300;
-
 export interface AnchorEnvironmentContext {
   provider: anchor.AnchorProvider;
   program: Program<any>;

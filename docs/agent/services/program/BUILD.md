@@ -126,7 +126,7 @@ harness until a local TxOracle program fixture is available.
 | Code | Name | Likely Cause | Fix |
 |------|------|-------------|-----|
 | 6003 | `InvalidFixtureId` | fixture_id <= 0 | Pass positive fixture_id |
-| 6004 | `InvalidDuration` | lock/deadline not in 15-300s | Check args within range |
+| 6004 | `InvalidDuration` | deadline is zero or negative | Pass a positive deadline |
 | — | `MarketNotOpen` | market status is not Open | Check `market.status` before locking or trading |
 | — | `MarketNotLocked` | market is not Locked | Lock before resolution |
 | — | `MarketStillTrading` | permissionless order cleanup was requested before lock/deadline | Wait for lock or `Market.expires_at` |

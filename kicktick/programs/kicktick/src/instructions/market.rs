@@ -85,10 +85,7 @@ pub fn init_market_handler(
     deadline_seconds: i64,
 ) -> Result<()> {
     require!(fixture_id > 0, KickTickError::InvalidFixtureId);
-    require!(
-        (MIN_MARKET_DURATION..=MAX_MARKET_DURATION).contains(&deadline_seconds),
-        KickTickError::InvalidDuration
-    );
+    require!(deadline_seconds > 0, KickTickError::InvalidDuration);
     let clock = Clock::get()?;
     let market = &mut ctx.accounts.market;
     market.fixture_id = fixture_id;

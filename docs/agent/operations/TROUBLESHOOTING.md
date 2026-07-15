@@ -42,7 +42,7 @@ versions without checking that file. The current error families are:
 | Error | Likely cause | Fix |
 |---|---|---|
 | `InvalidFixtureId` | non-positive fixture ID | Use a positive signed i64 fixture ID |
-| `InvalidDuration` | deadline outside 15..=300 seconds | Use the program duration limits |
+| `InvalidDuration` | deadline is zero or negative | Use a positive deadline |
 | `MarketNotOpen` | operation targets a locked/terminal market | Read Market status before trading or locking |
 | `MarketNotLocked` | resolution attempted before locking | Call `lock_market` first |
 | `MarketNotResolved` | claim/cleanup has no winner | Resolve and confirm the market |

@@ -66,8 +66,7 @@ CLOB order and complete-set instructions accept binary markets only.
 
 | Parameter | Value | Source |
 |---|---:|---|
-| Minimum market duration | 15 seconds | `MIN_MARKET_DURATION` |
-| Maximum market duration | 300 seconds | `MAX_MARKET_DURATION` |
+| Market deadline | Any positive number of seconds | `init_market::deadline_seconds` |
 | Maximum outcomes | 3 | `MAX_OUTCOMES` |
 | Price scale | 10,000 bps | `PRICE_SCALE_BPS` |
 | Price tick | 100 bps | `PRICE_TICK_BPS` |

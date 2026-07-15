@@ -77,7 +77,7 @@ pub enum KickTickError {
     MarketTypeNotSupported,
 
     // Duration / Timing
-    #[msg("Invalid round duration (must be 15-300 seconds)")]
+    #[msg("Invalid round duration (must be positive)")]
     InvalidDuration,
     #[msg("Round deadline has passed")]
     DeadlinePassed,

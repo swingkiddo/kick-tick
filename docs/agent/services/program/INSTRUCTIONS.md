@@ -130,7 +130,7 @@ fixture_id: i64
 market_type: MarketType
 market_seq: u64
 params: MarketParams
-deadline_seconds: i64  // 15..=300
+deadline_seconds: i64  // must be positive
 ```
 
 `MarketParams` captures participant, period, and baseline values used later by

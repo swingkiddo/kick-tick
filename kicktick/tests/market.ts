@@ -16,8 +16,6 @@ import {
   findUserPda,
   findUserVaultPda,
   MARKET_TYPE,
-  MIN_DURATION,
-  MAX_DURATION,
   COLLATERAL_MINT,
   TOKEN_PROGRAM_ID,
 } from './setup';
@@ -68,7 +66,7 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 1, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(MIN_DURATION),
+          new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -201,7 +199,7 @@ describe('Market lifecycle', () => {
             { varCheck: {} },
             marketSeq,
             { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
           )
           .accounts({
             authority: provider.wallet.publicKey,
@@ -219,68 +217,6 @@ describe('Market lifecycle', () => {
       }
     });
 
-    it('rejects deadline below MIN_MARKET_DURATION (15s)', async () => {
-      const fixtureId = uniqueFixtureId();
-      const marketSeq = new anchor.BN(101);
-      const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
-      const vaultPda = findMarketVaultPda(marketPda, program.programId);
-
-      try {
-        await program.methods
-          .initMarket(
-            fixtureId,
-            { varCheck: {} },
-            marketSeq,
-            { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(10),
-          )
-          .accounts({
-            authority: provider.wallet.publicKey,
-            config: configPda,
-            market: marketPda,
-            marketVault: vaultPda,
-            collateralMint: COLLATERAL_MINT,
-            tokenProgram: TOKEN_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .rpc();
-        assert.fail('Expected InvalidDuration error');
-      } catch (err: any) {
-        assert.ok(err.toString().includes('InvalidDuration'), `Expected InvalidDuration, got: ${err}`);
-      }
-    });
-
-    it('rejects deadline above MAX_MARKET_DURATION (300s)', async () => {
-      const fixtureId = uniqueFixtureId();
-      const marketSeq = new anchor.BN(102);
-      const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
-      const vaultPda = findMarketVaultPda(marketPda, program.programId);
-
-      try {
-        await program.methods
-          .initMarket(
-            fixtureId,
-            { varCheck: {} },
-            marketSeq,
-            { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(301),
-          )
-          .accounts({
-            authority: provider.wallet.publicKey,
-            config: configPda,
-            market: marketPda,
-            marketVault: vaultPda,
-            collateralMint: COLLATERAL_MINT,
-            tokenProgram: TOKEN_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .rpc();
-        assert.fail('Expected InvalidDuration error');
-      } catch (err: any) {
-        assert.ok(err.toString().includes('InvalidDuration'), `Expected InvalidDuration, got: ${err}`);
-      }
-    });
-
     it('rejects non-admin authority', async () => {
       const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(103);
@@ -294,7 +230,7 @@ describe('Market lifecycle', () => {
             { varCheck: {} },
             marketSeq,
             { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
           )
           .accounts({
             authority: relayer.publicKey,
@@ -322,7 +258,7 @@ describe('Market lifecycle', () => {
       const params = { participant: 0, period: 0, baselineA: 0, baselineB: 0 };
 
       await program.methods
-        .initMarket(fixtureId, { varCheck: {} }, marketSeq, params, new anchor.BN(MIN_DURATION))
+        .initMarket(fixtureId, { varCheck: {} }, marketSeq, params, new anchor.BN(1))
         .accounts({
           authority: provider.wallet.publicKey,
           config: configPda,
@@ -337,7 +273,7 @@ describe('Market lifecycle', () => {
       // Second init on same PDA should fail
       try {
         await program.methods
-          .initMarket(fixtureId, { varCheck: {} }, marketSeq, params, new anchor.BN(MIN_DURATION))
+          .initMarket(fixtureId, { varCheck: {} }, marketSeq, params, new anchor.BN(1))
           .accounts({
             authority: provider.wallet.publicKey,
             config: configPda,
@@ -355,7 +291,7 @@ describe('Market lifecycle', () => {
       }
     });
 
-    it('accepts boundary duration MIN_MARKET_DURATION (15s)', async () => {
+    it('accepts a short positive duration (1s)', async () => {
       const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(300);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
@@ -367,7 +303,7 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(MIN_DURATION),
+          new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -384,7 +320,7 @@ describe('Market lifecycle', () => {
       assert.equal(market.outcomeCount, 2, 'market created');
     });
 
-    it('accepts boundary duration MAX_MARKET_DURATION (300s)', async () => {
+    it('accepts a duration longer than the former maximum (301s)', async () => {
       const fixtureId = uniqueFixtureId();
       const marketSeq = new anchor.BN(301);
       const marketPda = findMarketPda(fixtureId, MARKET_TYPE.VARCheck, marketSeq, program.programId);
@@ -396,7 +332,7 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(MAX_DURATION),
+          new anchor.BN(301),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -434,7 +370,7 @@ describe('Market lifecycle', () => {
           { penaltyShot: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -498,7 +434,7 @@ describe('Market lifecycle', () => {
           { penaltyShot: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(MIN_DURATION),
+          new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -514,7 +450,7 @@ describe('Market lifecycle', () => {
 
     it('non-relayer can lock after expiration', async () => {
       // Wait for market to expire
-      await new Promise((r) => setTimeout(r, (MIN_DURATION + 2) * 1000));
+      await new Promise((r) => setTimeout(r, (1 + 2) * 1000));
 
       // A random non-relayer keypair should be able to lock after expiry
       const passerby = loadWallet('wallet-07');
@@ -550,7 +486,7 @@ describe('Market lifecycle', () => {
           { penaltyShot: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-          new anchor.BN(MAX_DURATION),
+          new anchor.BN(301),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -669,7 +605,7 @@ describe('Market lifecycle', () => {
           { goalInWindow: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -719,7 +655,7 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -775,7 +711,7 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -828,7 +764,7 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -870,7 +806,7 @@ describe('Market lifecycle', () => {
           { penaltyShot: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -978,7 +914,7 @@ describe('Market lifecycle', () => {
           { varCheck: {} },
           marketSeq,
           { participant: 0, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,
@@ -1029,7 +965,7 @@ describe('Market lifecycle', () => {
           { penaltyShot: {} },
           marketSeq,
           { participant: 1, period: 0, baselineA: 0, baselineB: 0 },
-            new anchor.BN(MIN_DURATION),
+            new anchor.BN(1),
         )
         .accounts({
           authority: provider.wallet.publicKey,

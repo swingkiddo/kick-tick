@@ -49,8 +49,6 @@ interface MarketDefinition {
   statKeys?: [number, number];
 }
 
-export const MIN_MARKET_DURATION = 15;
-export const MAX_MARKET_DURATION = 300;
 export const DEFAULT_DEADLINE_SECONDS = 120;
 export const MARKET_TIMINGS: Record<string, { lock: number; deadline: number }> = {
   NextGoalSide:        { lock: 30, deadline: 90 },
@@ -351,11 +349,7 @@ export class MarketTrigger extends EventEmitter {
       deadline: DEFAULT_DEADLINE_SECONDS,
     });
     const now = Date.now();
-    const deadlineSec = marketType === MarketType.RedCardInMatch
-      ? timings.deadline
-      : Number.isFinite(timings.deadline)
-      ? Math.min(timings.deadline, MAX_MARKET_DURATION)
-      : timings.deadline;
+    const deadlineSec = timings.deadline;
 
     const tracker: MarketTracker = {
       marketSeq,

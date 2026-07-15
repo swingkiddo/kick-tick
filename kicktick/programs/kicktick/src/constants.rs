@@ -15,9 +15,6 @@ pub const SEED_MARKET_VAULT: &[u8] = b"market_vault";
 pub const SEED_POSITION: &[u8] = b"position";
 pub const SEED_ORDER: &[u8] = b"order";
 
-// Market duration limits
-pub const MIN_MARKET_DURATION: i64 = 15;
-pub const MAX_MARKET_DURATION: i64 = 300;
 pub const MAX_OUTCOMES: usize = 3;
 pub const PRICE_SCALE_BPS: u16 = 10_000;
 pub const PRICE_TICK_BPS: u16 = 100;
