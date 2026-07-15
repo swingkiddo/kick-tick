@@ -1,197 +1,134 @@
-# KickTick: Sub-Minute Micro Prediction Markets on Solana
+# KickTick
 
-Create and settle prediction markets in **under 60 seconds** using live TxODDS odds data + on-chain Merkle proof settlement via CPI to the `txoracle` program.
+KickTick is an **In-play Micro Prediction Market** application on Solana. It
+lets users trade USDC-backed positions on short football events, such as the
+next goal, corner, or card. Markets remain open while their outcome is
+uncertain, lock when it becomes determinable or reaches its deadline, and then
+resolve from verifiable TxLINE data.
 
-**World Cup Hackathon** — Superteam × Solana, powered by TxODDS
+Built for the **World Cup Hackathon — Superteam × Solana**, powered by TxODDS.
 
-## Market Types
+> KickTick is a devnet MVP. It has not undergone a production security audit.
 
-| Type | Description | Settlement |
-|------|-------------|------------|
-| `next_goal` | Which team scores next? | CPI (ternary: home/away/draw) |
-| `next_goal_side` | Will next goal be by home team? | CPI (ternary) |
-| `goal_in_window` | Goal in next N minutes? | CPI (binary) |
-| `next_corner` | Corner in next 5 min? | CPI (binary) |
-| `next_card` | Card in next 5 min? | CPI (binary) |
-| `over_under_corners` | Corners threshold in window? | CPI (binary) |
-| `penalty_shootout` | Penalty round outcome | CPI + off-chain fallback |
-| `var_check` | VAR overturn? | Off-chain (relayer) |
+## How it works
 
-## Key Features
-
-- **SPL USDC collateral** — configured legacy SPL Token vaults for users and markets
-- **Binary CLOB/CTF trading** — exact BUY reserves, direct share trades, and complete-set creation
-- **CPI settlement** — `resolve_market_with_proof` calls `txoracle::validate_stat` on-chain
-- **Off-chain resolution** — `resolve_market_offchain` for PenaltyShot/VARCheck
-- **Event-driven market lifecycle** — markets stay open until the outcome is known or the deadline expires; current confirmation is immediate
-- **Event-driven** — SSE from TxLINE triggers market creation and settlement
-- **PDA vaults** — MatchVault (system-owned), Position tracking, SponsorVault
-
-## Architecture
-
-```
-                    TxLINE API (txline-dev.txodds.com)
-                 ┌──────────────────────────────────┐
-                 │  Guest JWT + API token            │
-                 │  SSE odds/scores streams          │
-                 │  REST stat-validation (Merkle)    │
-                 └─────────────┬────────────────────┘
-                               │
-                               ▼
-┌──────────────────────────────────────────────────────┐
-│  RELAYER (Node/TS — off-chain crank + SQLite CLOB)    │
-│                                                      │
-│  TxLINE client → score mapper → fixture watcher      │
-│  market triggers → durable lifecycle executor        │
-│  CLOB matching → fill settlement → Anchor client     │
-│  proof-gatherer → crank → WebSocket transport        │
-└──────────┬───────────────────────────────────────────┘
-           │ CPI validate_stat          │ WebSocket
-           ▼                            ▼
-┌─────────────────────┐    ┌─────────────────────────┐
-│ Solana Devnet       │    │ Frontend (Next.js)       │
-│                     │    │                          │
-│ kicktick program    │    │ Wallet (Phantom/Solflare)│
-│  init_config        │    │ Live market board       │
-│  init_match         │    │ Orderbook + order form  │
-│  init_market        │    │ Portfolio + claims      │
-│  lock_market        │    │                          │
-│  resolve_market_*   │    └─────────────────────────┘
-│  confirm_market     │
-│  split / merge      │
-│  settle_complete_set│
-│  settle_share_trade │
-│  claim              │
-│                     │
-│ txoracle program    │
-│  validate_stat (CPI)│
-└─────────────────────┘
+```text
+TxLINE live data and proof API
+              |
+              v
+Relayer: SSE ingestion, durable CLOB, lifecycle, settlement crank
+              |                                  |
+              v                                  v
+KickTick Anchor program <------------------ Vite/React frontend
+USDC custody, positions, claims              wallet, markets, orderbooks
+              |
+              v
+TxOracle CPI validates oracle-backed resolutions
 ```
 
-## Repository Structure
+1. The relayer consumes live fixture updates from TxLINE.
+2. A trigger opens a short-lived market for a defined event window.
+3. Users sign binary YES/NO limit orders; the relayer verifies, persists, and
+   matches them with price-time priority.
+4. Matched fills settle against on-chain USDC collateral and positions.
+5. The relayer locks the market once the outcome is known, or after its
+   deadline, then resolves it through TxOracle CPI or the permitted relayer
+   resolution path.
+6. Holders claim winning or voided shares to their UserVault and can withdraw
+   their USDC.
 
-```
-kicktick/
-├── README.md
-├── AGENTS.md                    # Agent instructions
-├── docker-compose.yml           # Dev orchestration
-├── docker-compose.prod.yml      # Prod orchestration
-├── scripts/
-│   ├── build.sh                 # Docker build [all|contracts|frontend|relayer]
-│   └── deploy.sh                # Deploy [devnet|mainnet]
-├── docs/agent/                  # Full agent documentation
-├── kicktick/                    # Anchor workspace
-│   ├── Anchor.toml
-│   ├── programs/kicktick/src/   # On-chain program (Rust)
-│   ├── tests/                   # Integration tests
-│   └── scripts/                 # Anchor scripts
-├── relayer/                     # Off-chain crank (Node/TS)
-│   ├── src/
-│   │   ├── txline-auth.ts       # TxLINE JWT auth
-│   │   ├── cpi-spike.ts         # CPI validation test
-│   │   ├── verify-tokens.ts     # Token mint checker
-│   │   ├── config.ts            # Relayer config
-│   │   └── index.ts             # Entry point
-│   └── package.json
-└── frontend/                    # Next.js UI
-    ├── app/                     # App Router pages
-    ├── components/              # React components
-    ├── lib/                     # Utilities
-    └── package.json
-```
+## Components
 
-## Quick Start
+| Component | Location | Responsibility |
+|---|---|---|
+| Anchor program | `kicktick/` | Market lifecycle, SPL USDC custody, positions, settlement, and claims |
+| Relayer | `relayer/` | TxLINE SSE ingestion, SQLite-backed CLOB, WebSocket API, proof gathering, and transaction submission |
+| Frontend | `frontend/` | Vite/React wallet client for live markets, trading, portfolio, and claims |
+
+## Quick start
+
+KickTick services run through the repository scripts and Docker. Configure a
+devnet Solana wallet and the relayer environment first; do not commit private
+keys or credentials.
 
 ```bash
-# 1. Clone and enter the repository
-git clone https://github.com/Kubo-cmd/kicktick.git
-cd kicktick
-
-# 2. Configure wallet (devnet)
-solana-keygen new --outfile ~/.config/solana/id.json
-solana airdrop 2
-
-# 3. Build all services
+# Build the images (development profile)
 ./scripts/build.sh all dev
 
-# 4. Deploy program to devnet
-./scripts/deploy.sh devnet
-
-# 5. Start services through Docker
+# Start the integrated stack
 ./scripts/run.sh all
+
+# Or start it in the background
+./scripts/run.sh all -d
 ```
 
-## Build & Deploy
+The frontend is served on `http://localhost:3000`; the relayer WebSocket
+service listens on port `8080`.
+
+For a devnet deployment, use the deployment wrapper. It builds the contracts
+image when needed and records deployment data in `deployment-devnet.json`.
 
 ```bash
-# Build Docker images
-./scripts/build.sh [all|contracts|frontend|relayer] [dev|prod]
-
-# Deploy to devnet (auto-builds contracts if needed)
-./scripts/deploy.sh [devnet|mainnet] [priority_fee]
+./scripts/deploy.sh devnet
 ```
 
-Deployment info saved to `deployment-{network}.json`.
+## Build and test
 
-## Program IDs (Devnet)
+Use the supplied scripts for all builds, service runs, deployments, and tests.
 
-| Component | Address |
-|-----------|---------|
-| KickTick program | `LLQr8aHZrYMCGyncFVK1hnxXbPCFKxSrANuEBguCgND` |
-| TxOracle program | `6pW64gN1s2uqjHkn1unFeEjAwJkPGHoppGvS715wyP2J` |
-| TxL mint (Token-2022) | `4Zao8ocPhmMgq7PdsYWyxvqySMGx7xb9cMftPMkEokRG` |
-| USDC collateral mint (Token) | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` |
+```bash
+# Build one component
+./scripts/build.sh contracts
+./scripts/build.sh relayer
+./scripts/build.sh frontend
 
-## On-Chain Config
+# Run Docker-based test suites
+./scripts/test.sh contracts
+./scripts/test.sh relayer
+./scripts/test.sh e2e
+```
 
-| Parameter | Value |
-|-----------|-------|
-| Min market duration | 15 seconds |
-| Max market duration | 300 seconds (5 min) |
-| Confirmation delay | 0 seconds in current Config |
-| Lock behavior | Event-driven, or permissionless after deadline |
-| Min configured liquidity | 0.01 USDC (10,000 base units) |
-| CPI compute units | 1,400,000 |
+See [`scripts/test.sh`](scripts/test.sh) for the available test suites and
+[`scripts/run.sh`](scripts/run.sh) for service modes.
 
-## Market Lifecycle
+## Configuration
 
-1. Relayer detects match event via SSE (goal, corner, card, etc.)
-2. `init_market` — market opens with captured oracle parameters
-3. Relayer matches signed CLOB orders off-chain
-4. `settle_complete_set` or `settle_share_trade` applies binary fills on-chain
-5. When the resolution condition is observed (for example, a goal), the relayer locks the market immediately; otherwise it locks it after the deadline
-6. `resolve_market_with_proof` or `resolve_market_offchain` records the outcome
-7. `confirm_market` immediately finalizes the market
-8. Users call `claim` for winning or voided shares
+The default target is Solana devnet. The canonical list of program IDs,
+endpoints, token mints, and environment variables is maintained in
+[`docs/agent/integration/ENVIRONMENT.md`](docs/agent/integration/ENVIRONMENT.md).
 
-## Development Status
+Key relayer settings include:
 
-| Phase | Description | Status |
-|-------|-------------|--------|
-| 0 | TxLINE auth, CPI spike test, token verification | ✅ Done |
-| 1 | Anchor program (USDC Market/CLOB lifecycle) | ✅ Done |
-| 2 | Relayer SSE parser, market triggers, crank, WebSocket | ⏳ In progress |
-| 3 | Replay engine + demo | ⏳ Pending |
+| Variable | Purpose |
+|---|---|
+| `TXLINE_JWT` / `TXLINE_API_TOKEN` | TxLINE authentication credentials |
+| `SOLANA_KEYPAIR_PATH` | Relayer transaction-signing keypair path |
+| `SOLANA_RPC_URL` | Solana RPC endpoint |
+| `KICKTICK_PROGRAM_ID` | KickTick program address |
+| `TXORACLE_PROGRAM_ID` | TxOracle program address |
+| `CLOB_DB_PATH` | Persistent SQLite database path |
+| `VITE_RELAYER_WS_URL` | Frontend WebSocket URL |
 
-## Security
-
-- All settlements reference verifiable TxODDS Merkle data via CPI
-- PDA-controlled vaults (no privileged withdrawal keys)
-- Strict duration + overflow checks on-chain
-- Equivocation challenge mechanism
-- Event-driven lock prevents trading after the outcome becomes known
+Create local environment files as needed and keep them outside version control.
+The development test control plane is enabled by `TEST_MODE=true` or
+`NODE_ENV=development`; do not expose it outside a trusted environment.
 
 ## Documentation
 
-Full agent documentation in `docs/agent/`:
+Start with the [agent documentation index](docs/agent/AGENTS.md).
 
-```
-docs/agent/overview/    → Project context, architecture, roadmap
-docs/agent/services/    → Program, relayer, frontend deep docs
-docs/agent/integration/ → Data flow, dependencies, environment
-docs/agent/operations/  → Workflows, troubleshooting
-```
+| Topic | Documentation |
+|---|---|
+| Product and system overview | [`docs/agent/overview/`](docs/agent/overview/) |
+| Anchor program | [`docs/agent/services/program/`](docs/agent/services/program/) |
+| Relayer, CLOB, and WebSocket API | [`docs/agent/services/relayer/`](docs/agent/services/relayer/) |
+| Frontend | [`docs/agent/services/frontend/`](docs/agent/services/frontend/) |
+| Cross-service data flow and configuration | [`docs/agent/integration/`](docs/agent/integration/) |
+| Operations and troubleshooting | [`docs/agent/operations/`](docs/agent/operations/) |
 
-## License
+## Development status
 
-MIT
+The devnet MVP includes the on-chain market lifecycle, USDC custody,
+SQLite-backed CLOB matching, relayer recovery, TxLINE ingestion, proof-based
+resolution, and a wallet-facing trading interface. Production hardening,
+including additional reconciliation and audit work, remains outstanding.
