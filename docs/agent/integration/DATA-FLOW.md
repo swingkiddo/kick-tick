@@ -33,7 +33,8 @@ tags: [data-flow, SSE, CPI, WebSocket]
 │  txline-auth.ts ──► txodds-client SDK ──► JWT + API token  │
 │                                                             │
 │  Wallet WebSocket ──► signed orders ──► SQLite CLOB         │
-│  SSE scores stream ──► fixture-watcher (StatusId 1-19)     │
+│  SSE scores stream ──► score-mapper (StatusId authoritative)│
+│                         └─► fixture-watcher (lifecycle)     │
 │       │                                                     │
 │       ▼                                                     │
 │  market-trigger.ts (rules engine)                           │
@@ -81,6 +82,11 @@ tags: [data-flow, SSE, CPI, WebSocket]
    `txoracle::validate_stat_v3`; malformed V3 data never falls back to V2.
 7. **WebSocket:** Relayer pushes market status updates to frontend
 8. **Frontend:** User sees live market state, places bets via wallet
+
+The score mapper treats TxLINE `StatusId` as authoritative when it conflicts
+with `GameState`. The dev feed can leave `GameState` as `scheduled` for live
+fixtures, so relying on that field would prevent the relayer from entering the
+live lifecycle. `GameState` is used only when no usable `StatusId` is supplied.
 
 ## Resolution finality and trust boundary
 

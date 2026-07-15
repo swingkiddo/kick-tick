@@ -170,6 +170,15 @@ const ACTION_ALIASES: Record<string, string> = {
   suspend: "suspend",
 };
 
+// TxLINE's StatusId is authoritative for lifecycle state. Some feeds keep
+// GameState at "scheduled" after a fixture goes live, so do not let that
+// stale display field override the numeric status.
+const STATUS_ID_GAME_STATE: Record<number, string> = {
+  1: "NS", 2: "H1", 3: "HT", 4: "H2", 5: "F", 6: "WET",
+  7: "ET1", 8: "HTET", 9: "ET2", 10: "FET", 11: "WPE", 12: "PE",
+  13: "FPE", 14: "I", 15: "A", 16: "C",
+};
+
 function normalizeAction(value: unknown): string {
   const action = stringValue(value);
   if (!action) return "";
@@ -301,7 +310,9 @@ export function normalizeScoreEvent(
     action: normalizeAction(input.Action ?? input.action),
     participant: numberValue(input.Participant ?? input.participant) as 1 | 2 | undefined,
     participant1IsHome: booleanValue(input.Participant1IsHome ?? input.participant1IsHome),
-    gameState: stringValue(input.GameState ?? input.gameState) ?? (statusId === undefined ? "" : String(statusId)),
+    gameState: statusId !== undefined
+      ? STATUS_ID_GAME_STATE[statusId] ?? String(statusId)
+      : stringValue(input.GameState ?? input.gameState) ?? "",
     id,
     seq,
     ts: numberValue(input.Ts ?? input.ts) ?? 0,

@@ -24,7 +24,7 @@ function isStatusId(value: number): value is StatusId {
 export const parseStatusEvent: EventHandler = ({ update, metadata, participant }) => {
   if (update.action !== SoccerAction.Status) return undefined;
 
-  const statusId = update.dataSoccer?.StatusId ?? gameStateToStatusId(update.gameState);
+  const statusId = update.statusId ?? update.dataSoccer?.StatusId ?? gameStateToStatusId(update.gameState);
   if (statusId === undefined || !isStatusId(statusId)) {
     throw new MalformedScoreUpdateError(`Invalid status for game state ${update.gameState}`);
   }

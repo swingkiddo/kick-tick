@@ -98,6 +98,19 @@ For `var`, TxLINE's `Data.Type` is optional. Recognized values are `Goal`,
 `Other`. The domain event therefore exposes optional `varType`; a missing or
 unknown value remains unset and must never default to `Goal`.
 
+### Lifecycle status precedence
+
+For every normalized TxLINE score update, `StatusId` is the authoritative
+match-lifecycle value. `GameState` is a display/fallback field and may remain
+`scheduled` after a fixture has become live on the dev feed. When both fields
+are present, the relayer maps `StatusId` to the canonical period (`2 → H1`,
+`4 → H2`, `5 → F`, etc.) and ignores a conflicting `GameState` value.
+
+Status events accept `StatusId` at the top level of the TxLINE payload or inside
+`Data.StatusId`. If neither is present, the relayer falls back to the canonical
+`GameState` values listed below. This prevents stale upstream display state from
+keeping a live fixture in the pre-match lifecycle.
+
 ---
 
 ## Connection Management
